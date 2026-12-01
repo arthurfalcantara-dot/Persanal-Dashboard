@@ -62,6 +62,7 @@ function route() {
   if (tab === "leitura") loadTab("leitura").then(() => window.dispatchEvent(new Event("painel:leitura")));
   scrollTo(0, 0);
 }
+document.querySelectorAll(".tab").forEach(t => { if (t.dataset.label) { t.setAttribute("aria-label", t.dataset.label); t.title = t.dataset.label; } }); // barra só com ícones: o nome fica acessível
 document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => { if (currentTab() !== t.dataset.tab) location.hash = t.dataset.tab; else route(); }));
 addEventListener("hashchange", route);
 

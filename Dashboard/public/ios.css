@@ -1314,3 +1314,12 @@ html.lt-playing .page-pad-bottom, html.lt-playing #view-leitura { padding-bottom
   #view-calendario .cal-wrap:not(.mgr-off) .cal-mgr-bg { z-index: 1000; }
 }
 html.cal-drawer #cal-add { display: none !important; }
+
+/* barra de abas flutuante (celular): só ícones, sem os títulos; o nome de cada aba fica no aria-label (VoiceOver) */
+@media (max-width: 760px) {
+  :root { --tabbar-h: 58px; }
+  .tab .lbl-s, html.tb-min .tab .lbl-s { display: none !important; }
+  .tab, .shell.collapsed .tab { gap: 0; }
+  .tab .ico { width: 28px; height: 28px; } .tab .ico svg { width: 25px; height: 25px; }
+  html.tb-min .side { height: 50px; }
+}
