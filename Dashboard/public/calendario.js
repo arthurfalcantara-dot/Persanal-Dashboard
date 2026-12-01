@@ -18,7 +18,9 @@
   const DS = { ptask: "1b9b0f63-2167-801f-b5ec-000b992d92ed", jtask: "1bab0f63-2167-801f-834c-000b29a34dcd", proj: "1d5b0f63-2167-81cf-a0f7-000ba782d68a", assign: "1bcb0f63-2167-81f7-b2fe-000b91c0aa2e", stask: "303b0f63-2167-81ff-86ed-000bc4d61c7d", devtask: "130b0f63-2167-8109-a7a8-000b63cf7957", read: "1bdb0f63-2167-814c-84fd-000b7b2e5e4f" };
   // bases do Notion para onde um item pode ir (trocar de calendário) e de onde pode sair
   const MOVE_TO = ["ptask", "devtask", "proj", "assign", "stask", "jtask"];
-  const MOVE_FROM = MOVE_TO.concat(["ineuEv", "ineuTk", "read"]);
+  const MOVE_FROM = MOVE_TO.concat(["ineuEv", "ineuTk", "read", "pnl"]);
+  // agenda própria do painel: eventos guardados no banco do painel (Supabase), sem Notion nem Google
+  const PNL = "agenda/painel/eventos";
   // excluir pela tecla Delete (item sob o cursor): só tarefas e eventos, nunca candidaturas, metas ou finanças
   const DEL_KEY_OK = MOVE_FROM.concat(["workout", "run"]);
   // bases do Notion que o Notion Calendar mostra e que o painel não tinha: lidas por uma view sem filtro de data,
@@ -48,6 +50,7 @@
     prazo:   { l: "Job Application Tracker", c: "var(--n-brown)", tab: "carreira", prop: "Date", time: false, done: null },
     workout: { l: "Workouts", c: "var(--musc)", tab: "saude", prop: "Date", time: true, done: "n" },
     run:     { l: "Runs", c: "var(--n-purple)", tab: "saude", prop: "Date", time: true, done: "n" },
+    pnl:     { l: "Agenda do painel", c: "#5e5ce6", tab: null, prop: "Data", time: true, done: "check" },
     acad:    { l: "Oportunidades acadêmicas", c: "var(--n-pink)", tab: "carreira", prop: "Prazo", time: false, done: null },
     goal:    { l: "Prazos de metas", c: "var(--n-pink)", tab: "self", prop: null, time: false, done: null },
     habit:   { l: "Hábitos", c: "var(--n-yellow)", tab: "self", prop: null, time: false, done: "habit" },
@@ -55,7 +58,7 @@
     fin:     { l: "Finanças agendadas", c: "var(--exp)", tab: "financas", prop: "Date", time: false, done: null },
   };
   const N_ORDER = ["ptask", "devtask", "proj", "ineuEv", "ineuTk", "assign", "stask", "read", "jtask", "prazo", "workout", "run"];
-  const P_ORDER = ["acad", "goal", "habit", "treino", "fin"];
+  const P_ORDER = ["pnl", "acad", "goal", "habit", "treino", "fin"];
   const ORDER = N_ORDER.concat(P_ORDER); // as agendas do Google entram no fim, quando forem lidas
   // Google Calendar: o conector não informa a cor de cada agenda; usa a paleta do Google e deixa trocar na ficha
   const GCAL = "Google Calendar";
@@ -101,7 +104,7 @@
   const SURL = { ptask: VIEWS.ptask, jtask: VIEWS.jtask, prazo: VIEWS.apps, acad: VIEWS.acad, devtask: VIEWS.devtask, goal: VIEWS.goal, habit: VIEWS.habit, fin: VIEWS.fin };
   for (const k in NDB) SURL[k] = NDB[k].views[0];
   const savePref = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(pref)); } catch {} };
-  const S = { started: false, loading: false, mcp: null, db: null, cursor: todayISO(), ev: [], habits: [], finPast: {}, sess: [], hcfg: null, err: {}, loadedAt: null, apps: [], drag: null, busy: new Set(), g: { cals: [], ev: [], from: null, to: null, loading: false, err: null, ok: false } };
+  const S = { started: false, loading: false, mcp: null, db: null, cursor: todayISO(), ev: [], pnl: [], habits: [], finPast: {}, sess: [], hcfg: null, err: {}, loadedAt: null, apps: [], drag: null, busy: new Set(), g: { cals: [], ev: [], from: null, to: null, loading: false, err: null, ok: false } };
   const on = k => !pref.off.includes(k);
 
   // ---------- leitura ----------
@@ -215,11 +218,37 @@
       if (!db) return;
       S.db = db;
       db.collection("saude/treinos/sessoes").limit(1000).onSnapshot(q => { S.sess = q.docs.map(d => Object.assign({ id: d.id }, d.data())); if (S.started) render(); }, () => {});
+      db.collection(PNL).limit(2000).onSnapshot(q => { S.pnl = q.docs.map(d => pnlEv(d.id, d.data())).filter(Boolean); if (S.started) render(); }, () => {});
       db.doc("saude/config").onSnapshot(s => { S.hcfg = s.exists ? s.data() : null; if (S.started) render(); }, () => {});
     } catch { /* treinos ficam de fora */ }
   }
+  // ---------- agenda do painel ----------
+  // documento: { title, s (dia ou data-hora ISO), e (fim ou null), dt (tem hora), done, criado }
+  function pnlEv(id, d) {
+    if (!d || !d.s) return null;
+    const dt = !!d.dt && d.s.length > 10, a = dt ? new Date(d.s) : null, b = dt && d.e ? new Date(d.e) : null;
+    const day = dt ? iso(a) : d.s.slice(0, 10);
+    const w = dt ? { allDay: false, start: a, end: b && b > a ? b : new Date(a.getTime() + 3600000) } : { allDay: true, start: null, end: null, endDay: d.e && d.e.slice(0, 10) > day ? d.e.slice(0, 10) : null };
+    return Object.assign({ key: "pnl:" + id, id, url: "", src: "pnl", pnl: true, title: clean(d.title) || "(sem título)", done: !!d.done, day, prop: "Data", row: {}, raw: { s: d.s, e: d.e || null, dt }, meta: clean(d.notas || "") }, w);
+  }
+  const pnlDate = (day, t1, t2) => t1 ? { s: localIso(day, t1), e: t2 && t2 > t1 ? localIso(day, t2) : null, dt: true } : { s: day, e: null, dt: false };
+  // as mesmas "propriedades" que o painel manda ao Notion (título, Done, date:…) viram campos do documento
+  function pnlPatch(props) {
+    const o = {};
+    for (const k in props) {
+      const v = props[k];
+      if (k === "Name") o.title = v;
+      else if (k === "Done") o.done = v === "__YES__";
+      else { const m = k.match(/^date:[^:]+:(start|end|is_datetime)$/); if (m) { if (m[1] === "start") o.s = v; else if (m[1] === "end") o.e = v; else o.dt = !!v; } }
+    }
+    if (o.dt === false && !("e" in o)) o.e = null;
+    return o;
+  }
+  const isPnl = id => S.pnl.some(x => x.id === id);
+  async function pnlWrite(id, props) { if (!S.db) throw { code: "no_db" }; await S.db.doc(`${PNL}/${id}`).update(pnlPatch(props)); }
   function errCopy(e) {
     switch (e && e.code) {
+      case "no_db": return "O banco do painel não está disponível. Entre de novo e tente outra vez.";
       case "needs_reauth": return "O Notion recusou o token do app. Confira NOTION_TOKEN no Cloudflare.";
       case "server_not_connected": return "O conector do Notion não está ativo na sua conta.";
       case "not_in_manifest": case "consent_required": return "O painel ainda não tem permissão para usar o Notion. Clique em Atualizar e permita o acesso.";
@@ -346,6 +375,7 @@
   const gErr = e => Object.assign(e && typeof e === "object" ? e : { code: "erro" }, { g: true });
   // apaga de verdade: Google exclui o evento; Notion manda a página para a lixeira (dá para restaurar)
   async function removeEv(e) {
+    if (e.pnl) { if (!S.db) throw { code: "no_db" }; await S.db.doc(`${PNL}/${e.id}`).delete(); S.pnl = S.pnl.filter(x => x.id !== e.id); return; }
     if (!S.mcp) throw { code: "no_mcp" };
     if (e.gcal) {
       try { await S.mcp.callTool(GCAL, "delete_event", { calendarId: e.cal, eventId: e.id, notificationLevel: "NONE" }, { cache: false }); } catch (err) { throw gErr(err); }
@@ -359,6 +389,7 @@
   }
   // volta o item apagado: Notion tira da lixeira (mesma página, com tudo); Google recria o evento (novo id, mesmo título, horário, descrição e local)
   async function restoreEv(e) {
+    if (e.pnl) { const d = { title: e.title, s: e.raw.s, e: e.raw.e, dt: !!e.raw.dt, done: !!e.done }; await S.db.doc(`${PNL}/${e.id}`).set(d); if (!S.pnl.some(x => x.id === e.id)) S.pnl.push(e); return e; }
     if (!S.mcp) throw { code: "no_mcp" };
     if (!e.gcal) {
       await call("notion-restore-pages", { page_ids: [e.id] }, { cache: false });
@@ -381,7 +412,7 @@
   // um clique exclui; o aviso traz "Desfazer" (e Ctrl+Z)
   async function delEv(e, btn) {
     if (!e || e.ro || !e.id || S.busy.has(e.key)) return;
-    if (!S.mcp) { msg("cf-msg", errCopy({ code: "no_mcp" })); toast(errCopy({ code: "no_mcp" })); return; }
+    if (!S.mcp && !e.pnl) { msg("cf-msg", errCopy({ code: "no_mcp" })); toast(errCopy({ code: "no_mcp" })); return; }
     if (btn) btn.disabled = true; S.busy.add(e.key); render();
     try {
       await removeEv(e);
@@ -389,7 +420,7 @@
       if (!$("cal-sheet").hidden && $("cal-evf") && $("cal-evf").dataset.key === e.key) closeSheet();
       render(); notifyTabs();
       let back = e;
-      pushUndo(`${e.gcal ? "Evento excluído" : "Movido para a lixeira do Notion"} · ${short(e.title)}`, async () => { back = await restoreEv(e); });
+      pushUndo(`${e.gcal || e.pnl ? "Evento excluído" : "Movido para a lixeira do Notion"} · ${short(e.title)}`, async () => { back = await restoreEv(e); });
     } catch (err) { S.busy.delete(e.key); render(); const m = err && err.g ? gErrCopy(err) : errCopy(err); msg("cf-msg", m); if (!btn) toast(m); if (btn && btn.isConnected) btn.disabled = false; }
   }
   async function gUpdate(e, input) {
@@ -422,8 +453,8 @@
     // evento com hora que passa da meia-noite (como no Notion Calendar): continua no(s) dia(s) seguinte(s), do início do dia até o fim
     const midnight = parseISO(day);
     const cont = e => on(e.src) && !e.allDay && e.start && e.end && e.day < day && e.end > midnight && iso(e.end) >= day && !(iso(e.end) === day && minsOf(e.end) === 0);
-    const conts = S.ev.concat(S.g.ev).filter(cont).map(e => Object.assign(Object.create(Object.getPrototypeOf(e)), e, { day, start: midnight, cont: true, origStart: e.start, origDay: e.day }));
-    const list = S.ev.filter(hit).concat(S.g.ev.filter(hit), treinosFor(day), conts);
+    const conts = S.ev.concat(S.g.ev, S.pnl).filter(cont).map(e => Object.assign(Object.create(Object.getPrototypeOf(e)), e, { day, start: midnight, cont: true, origStart: e.start, origDay: e.day }));
+    const list = S.ev.filter(hit).concat(S.g.ev.filter(hit), S.pnl.filter(hit), treinosFor(day), conts);
     return list.sort((a, b) => (a.allDay === b.allDay ? 0 : a.allDay ? -1 : 1) || (a.start && b.start ? a.start - b.start : 0) || (a.done - b.done) || ORDER.indexOf(a.src) - ORDER.indexOf(b.src) || a.title.localeCompare(b.title));
   }
 
@@ -603,7 +634,7 @@
     const m = getComputedStyle(el).color.match(/\d+/g) || [0, 0, 0]; el.remove();
     return "#" + m.slice(0, 3).map(x => (+x).toString(16).padStart(2, "0")).join("");
   }
-  const cntOf = k => k === "habit" ? S.habits.length : k === "treino" ? S.sess.length : SRC[k].g ? S.g.ev.filter(e => e.src === k).length : S.ev.filter(e => e.src === k).length;
+  const cntOf = k => k === "habit" ? S.habits.length : k === "treino" ? S.sess.length : k === "pnl" ? S.pnl.length : SRC[k].g ? S.g.ev.filter(e => e.src === k).length : S.ev.filter(e => e.src === k).length;
   function mgrGroups() {
     const gk = ORDER.filter(k => SRC[k] && SRC[k].g);
     return [
@@ -866,8 +897,8 @@
   }
 
   // ---------- ficha do evento ----------
-  const evBy = key => S.ev.find(e => e.key === key) || S.g.ev.find(e => e.key === key) || null;
-  const titleProp = e => e.gcal ? "summary" : ["ptask", "jtask", "devtask"].includes(e.src) ? "Name" : NDB[e.src] && NDB[e.src].title ? NDB[e.src].title : null;
+  const evBy = key => S.ev.find(e => e.key === key) || S.g.ev.find(e => e.key === key) || S.pnl.find(e => e.key === key) || null;
+  const titleProp = e => e.gcal ? "summary" : ["ptask", "jtask", "devtask", "pnl"].includes(e.src) ? "Name" : NDB[e.src] && NDB[e.src].title ? NDB[e.src].title : null;
   function doneProps(e, v) {
     const s = SRC[e.src];
     if (s.done === "check") return { Done: v ? "__YES__" : "__NO__" };
@@ -882,7 +913,7 @@
     const st = e.allDay ? "" : hm(e.start), en = e.allDay || !e.end ? "" : hm(e.end);
     const canDel = !e.ro && !!e.id, canMove = !e.ro && !!e.id && (e.gcal || MOVE_FROM.includes(e.src));
     const gw = S.g.cals.filter(c => SRC[gKey(c.id)] && !SRC[gKey(c.id)].ro);
-    const calSel = canMove ? `<label class="field wide">Calendário<select id="cf-cal"><optgroup label="Notion">${(MOVE_TO.includes(e.src) || e.gcal ? MOVE_TO : [e.src].concat(MOVE_TO)).map(k => `<option value="${k}"${k === e.src ? " selected" : ""}>${esc(SRC[k].l)}</option>`).join("")}</optgroup>${gw.length ? `<optgroup label="Google Calendar">${gw.map(c => `<option value="${esc(gKey(c.id))}"${gKey(c.id) === e.src ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</optgroup>` : ""}</select></label><p class="c-mini" id="cf-cal-n" hidden>Ao salvar, o item é criado no calendário escolhido (título, dia, horário, status e as propriedades abaixo) e o original vai para a lixeira${e.gcal ? " (o evento do Google é excluído)" : " do Notion"}. Outras propriedades e o conteúdo da página não vão junto. Ctrl+Z desfaz.</p>` : "";
+    const calSel = canMove ? `<label class="field wide">Calendário<span class="cal-dest"><i id="cf-dot" style="background:${SRC[e.src].c}"></i><select id="cf-cal">${destOpts(e.src)}</select></span></label><p class="c-mini" id="cf-cal-n" hidden>Ao salvar, o item é criado no calendário escolhido (título, dia, horário, status e as propriedades abaixo) e o original vai para a lixeira${e.gcal ? " (o evento do Google é excluído)" : e.pnl ? " (o evento do painel é excluído)" : " do Notion"}. Outras propriedades e o conteúdo da página não vão junto. Ctrl+Z desfaz.</p>` : "";
     openSheet(`<div class="cal-sh-h" style="--c:${evC(e)}"><span class="cal-sh-src"><i></i>${esc(s.l)}</span>${canDel ? `<button type="button" class="btn ghost cal-sh-del" data-del-ev="${esc(e.key)}" title="Excluir (Delete)" aria-label="Excluir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5.5M14 11v5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` : ""}<button class="btn ghost" data-close-sheet>Fechar</button></div>
       <form id="cal-evf" data-key="${esc(e.key)}" class="cal-form" style="--c:${evC(e)}">
         ${titleEdit ? `<label class="field wide">Título<input id="cf-title" value="${esc(e.title)}"></label>` : `<h3 class="cal-sh-t">${esc(e.title)}</h3>`}
@@ -893,7 +924,7 @@
         ${editable ? `<div class="cal-fr"><label class="field">Dia<input id="cf-day" type="date" value="${e.day}"${dueOf(e) ? ` max="${dueOf(e).day}"` : ""}></label>${s.time ? `<label class="field">Início<input id="cf-t1" type="time" value="${st}"></label><label class="field">Fim<input id="cf-t2" type="time" value="${en}"></label>` : ""}</div>${s.time ? `<p class="c-mini">Sem horário, fica como dia inteiro.</p>` : ""}` : `<p class="cal-sh-d">${e.day.slice(8, 10)}/${e.day.slice(5, 7)}/${e.day.slice(0, 4)}</p>`}
         ${s.done ? `<label class="c-check-row"><input type="checkbox" id="cf-done"${e.done ? " checked" : ""}> Concluída</label>` : ""}
         ${e.gcal ? `<label class="cal-color">Cor desta agenda no painel <input type="color" id="cf-color" data-cal="${esc(e.cal)}" value="${esc(/^#/.test(s.c) ? s.c : "#039be5")}"></label>` : ""}
-        <div class="c-actions">${editable || s.done || titleEdit || canMove || DS[e.src] ? `<button class="btn primary" type="submit">Salvar</button>` : ""}<a class="c-link" href="${esc(e.url)}" target="_blank" rel="noopener">Abrir no ${e.gcal ? "Google Calendar" : "Notion"} ↗</a>${canDel ? `<button type="button" class="btn ghost c-danger" data-del-ev="${esc(e.key)}">Excluir</button>` : ""}${(e.src === "workout" || e.src === "run") && !e.done && e.day <= iso(new Date()) && window.painelOpenReg ? `<button type="button" class="btn" data-reg-tr="${e.day}" data-reg-k="${e.src === "run" || /cardio|esteira|corrid|run\b|bike|bicic|el[ií]ptic|caminhad|futebol|soccer|remo|nata|escada|stair/i.test(e.title) ? "cardio" : "hevy"}">Registrar treino</button>` : ""}${s.tab ? `<button type="button" class="btn ghost" data-gotab="${s.tab}">Ver na aba ${esc({ self: "Self Improvement", carreira: "Carreira", saude: "Saúde", financas: "Finanças" }[s.tab])}</button>` : ""}</div>
+        <div class="c-actions">${editable || s.done || titleEdit || canMove || DS[e.src] ? `<button class="btn primary" type="submit">Salvar</button>` : ""}${e.url ? `<a class="c-link" href="${esc(e.url)}" target="_blank" rel="noopener">Abrir no ${e.gcal ? "Google Calendar" : "Notion"} ↗</a>` : ""}${canDel ? `<button type="button" class="btn ghost c-danger" data-del-ev="${esc(e.key)}">Excluir</button>` : ""}${(e.src === "workout" || e.src === "run") && !e.done && e.day <= iso(new Date()) && window.painelOpenReg ? `<button type="button" class="btn" data-reg-tr="${e.day}" data-reg-k="${e.src === "run" || /cardio|esteira|corrid|run\b|bike|bicic|el[ií]ptic|caminhad|futebol|soccer|remo|nata|escada|stair/i.test(e.title) ? "cardio" : "hevy"}">Registrar treino</button>` : ""}${s.tab ? `<button type="button" class="btn ghost" data-gotab="${s.tab}">Ver na aba ${esc({ self: "Self Improvement", carreira: "Carreira", saude: "Saúde", financas: "Finanças" }[s.tab])}</button>` : ""}</div>
         <p class="c-msg" id="cf-msg" hidden></p>
       </form>`);
     if (!e.gcal && !e.ro && e.id && DS[e.src]) renderPropFields("cf", e.src, e);
@@ -902,12 +933,21 @@
     const hb = S.habits.filter(h => h.day === day);
     openSheet(`<div class="cal-sh-h" style="--c:${SRC.habit.c}"><span class="cal-sh-src"><i></i>Hábitos · ${day.slice(8, 10)}/${day.slice(5, 7)}</span><button class="btn ghost" data-close-sheet>Fechar</button></div><div class="cal-habs col">${hb.map(h => `<button type="button" class="cal-hab${h.done ? " done" : ""}" data-hab="${h.id}"><span class="cal-ck">${CHECK}</span>${esc(h.name)}</button>`).join("") || `<p class="empty">Nenhum hábito neste dia.</p>`}</div>`);
   }
+  // calendários onde dá para criar/mover: o do painel, as agendas do Google com escrita e as bases do Notion
+  function destOpts(sel) {
+    const gw = S.g.cals.filter(c => SRC[gKey(c.id)] && !SRC[gKey(c.id)].ro);
+    const nk = MOVE_TO.includes(sel) || !SRC[sel] || SRC[sel].g || sel === "pnl" ? MOVE_TO : [sel].concat(MOVE_TO);
+    const o = k => `<option value="${esc(k)}"${k === sel ? " selected" : ""}>${esc(SRC[k].l)}</option>`;
+    return `<optgroup label="Painel">${o("pnl")}</optgroup>${gw.length ? `<optgroup label="Google Calendar">${gw.map(c => o(gKey(c.id))).join("")}</optgroup>` : ""}<optgroup label="Notion">${nk.map(o).join("")}</optgroup>`;
+  }
+  // último calendário escolhido (se ainda existir e aceitar escrita)
+  const lastDest = () => { const k = pref.lastDest; return k && SRC[k] && !SRC[k].ro && (k === "pnl" || MOVE_TO.includes(k) || SRC[k].g) ? k : "ptask"; };
   function openNew(day, t1, t2) {
-    const apps = S.apps.slice().sort((a, b) => a.name.localeCompare(b.name));
+    const apps = S.apps.slice().sort((a, b) => a.name.localeCompare(b.name)), sel = lastDest();
     openSheet(`<div class="cal-sh-h"><span class="cal-sh-src">Novo item</span><button class="btn ghost" data-close-sheet>Fechar</button></div>
       <form id="cal-newf" class="cal-form">
         <label class="field wide">Título<input id="cn-title" required placeholder="Ex.: Pagar aluguel"></label>
-        <div class="cal-fr"><label class="field">Onde<select id="cn-dest"><optgroup label="Notion">${MOVE_TO.map(k => `<option value="${k}">${esc(SRC[k].l)}</option>`).join("")}</optgroup>${S.g.cals.filter(c => !SRC[gKey(c.id)] || !SRC[gKey(c.id)].ro).length ? `<optgroup label="Google Calendar">${S.g.cals.filter(c => !SRC[gKey(c.id)] || !SRC[gKey(c.id)].ro).map(c => `<option value="${esc(gKey(c.id))}">${esc(c.name)}</option>`).join("")}</optgroup>` : ""}</select></label><label class="field" id="cn-app-w" hidden>Candidatura<select id="cn-app"><option value="">—</option>${apps.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label></div>
+        <div class="cal-fr"><label class="field">Calendário<span class="cal-dest"><i id="cn-dot" style="background:${SRC[sel].c}"></i><select id="cn-dest">${destOpts(sel)}</select></span></label><label class="field" id="cn-app-w" hidden>Candidatura<select id="cn-app"><option value="">—</option>${apps.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label></div>
         <div class="cal-props" id="cn-props"></div>
         <div class="cal-fr"><label class="field">Dia<input id="cn-day" type="date" value="${day}"></label><label class="field">Início<input id="cn-t1" type="time" value="${t1 || ""}"></label><label class="field">Fim<input id="cn-t2" type="time" value="${t2 || ""}"></label></div>
         <div class="c-actions"><button class="btn primary" type="submit">Criar</button></div>
@@ -915,6 +955,7 @@
       </form>`);
     setTimeout(() => $("cn-title")?.focus(), 30);
     renderPropFields("cn", $("cn-dest").value, null);
+    $("cn-app-w").hidden = $("cn-dest").value !== "jtask";
   }
   function openSheet(html) { const sh = $("cal-sheet"); $("cal-sheet-box").innerHTML = html; sh.hidden = false; }
   function closeSheet() { $("cal-sheet").hidden = true; $("cal-sheet-box").innerHTML = ""; }
@@ -922,6 +963,7 @@
 
   // ---------- escrita ----------
   async function update(id, props) {
+    if (isPnl(id)) return pnlWrite(id, props);
     if (!S.mcp) throw { code: "no_mcp" };
     await call(T_UPDATE, { page_id: id, command: "update_properties", properties: props }, { cache: false });
     try { await S.mcp.invalidate(NOTION, T_QUERY); } catch {}
@@ -996,8 +1038,8 @@
   function refreshSheetHabits(day) { if (!$("cal-sheet").hidden && $("cal-sheet-box").querySelector(".cal-habs.col")) openHabDay(day); }
   // trocar de calendário: cria no destino (título, dia, horário, status) e apaga o original; Ctrl+Z volta tudo
   async function moveCal(e, dest, title, day, t1, t2, done, btn, extra) {
-    if (!S.mcp) { msg("cf-msg", errCopy({ code: "no_mcp" })); return; }
-    if (dest.startsWith("g:") && !day) { msg("cf-msg", "Um evento do Google precisa de um dia."); return; }
+    if (!S.mcp && !(dest === "pnl" && e.pnl)) { msg("cf-msg", errCopy({ code: "no_mcp" })); return; }
+    if ((dest.startsWith("g:") || dest === "pnl") && !day) { msg("cf-msg", "Um evento do Google ou do painel precisa de um dia."); return; }
     btn.disabled = true;
     let ne;
     try { ne = await createIn(dest, title, day, t1, t2, done, extra); }
@@ -1024,11 +1066,11 @@
       day = $("cf-day").value; t1 = $("cf-t1")?.value || ""; t2 = $("cf-t2")?.value || "";
       const was1 = e.allDay ? "" : hm(e.start), was2 = e.allDay || !e.end ? "" : hm(e.end);
       dateChanged = day !== e.day || t1 !== was1 || (t1 && t2 !== was2);
-      if (dateChanged) { if (e.gcal && !day) { msg("cf-msg", "Um evento do Google precisa de um dia."); return; } if (!okDue(e, day, t1)) { msg("cf-msg", dueMsg(e)); return; } Object.assign(props, e.gcal ? gTimes(e, day, t1, t2) : dateProps(e, day, t1, t2)); }
+      if (dateChanged) { if ((e.gcal || e.pnl) && !day) { msg("cf-msg", "Um evento do Google ou do painel precisa de um dia."); return; } if (!okDue(e, day, t1)) { msg("cf-msg", dueMsg(e)); return; } Object.assign(props, e.gcal ? gTimes(e, day, t1, t2) : dateProps(e, day, t1, t2)); }
     }
     const done = $("cf-done") ? $("cf-done").checked : e.done;
     if (s.done && done !== e.done) Object.assign(props, doneProps(e, done));
-    const xp = e.gcal ? { out: {}, old: {} } : readProps("cf", true);
+    const xp = e.gcal || e.pnl ? { out: {}, old: {} } : readProps("cf", true);
     Object.assign(props, xp.out);
     if (!Object.keys(props).length) { msg("cf-msg", "Nada mudou.", true); return; }
     btn.disabled = true;
@@ -1045,15 +1087,22 @@
       if (title && title !== old.title) rev[titleProp(e)] = old.title;
       if (dateChanged) Object.assign(rev, e.gcal ? gTimes(snap, old.day, o1, o2) : dateProps(snap, old.day, o1, o2));
       if (s.done && done !== old.done) Object.assign(rev, doneProps(e, old.done));
-      pushUndo(`${e.gcal ? "Salvo no Google Calendar" : "Salvo no Notion"} · ${short(e.title)}`, async () => {
+      pushUndo(`${e.gcal ? "Salvo no Google Calendar" : e.pnl ? "Salvo no painel" : "Salvo no Notion"} · ${short(e.title)}`, async () => {
         if (e.gcal) { try { await gUpdate(e, rev); } catch (err) { throw gErr(err); } } else await update(e.id, rev);
-        Object.assign(e, old); setRow(xp.old); if (!e.gcal && !S.ev.includes(e)) S.ev.push(e);
+        Object.assign(e, old); setRow(xp.old); if (!e.gcal && !e.pnl && !S.ev.includes(e)) S.ev.push(e);
       });
     } catch (err) { msg("cf-msg", errCopy(err)); }
     finally { if (btn.isConnected) btn.disabled = false; }
   }
   // cria no destino e devolve o novo item (já na lista); Google precisa de um dia
   async function createIn(dest, title, day, t1, t2, done, extra) {
+    if (dest === "pnl") {
+      if (!S.db) throw { code: "no_db" };
+      const d = Object.assign({ title, done: !!done, criado: new Date().toISOString() }, pnlDate(day, t1, t2));
+      const ref = await S.db.collection(PNL).add(d), ne = pnlEv(ref.id, d);
+      if (ne && !S.pnl.some(x => x.id === ne.id)) S.pnl.push(ne);
+      return ne;
+    }
     if (dest.startsWith("g:")) {
       const cal = dest.slice(2);
       return gCreate(cal, Object.assign({ calendarId: cal, summary: title }, gTimes(null, day, t1, t2)));
@@ -1076,10 +1125,10 @@
   async function createTask(f) {
     const title = $("cn-title").value.trim(), dest = $("cn-dest").value, day = $("cn-day").value, t1 = $("cn-t1").value, t2 = $("cn-t2").value, app = $("cn-app")?.value || "";
     if (!title) { msg("cn-msg", "Escreva o título."); return; }
-    if (!S.mcp) { msg("cn-msg", errCopy({ code: "no_mcp" })); return; }
-    if (dest.startsWith("g:") && !day) { msg("cn-msg", "Escolha o dia do evento."); return; }
+    if (!S.mcp && dest !== "pnl") { msg("cn-msg", errCopy({ code: "no_mcp" })); return; }
+    if ((dest.startsWith("g:") || dest === "pnl") && !day) { msg("cn-msg", "Escolha o dia do evento."); return; }
     const btn = f.querySelector("[type=submit]"); btn.disabled = true;
-    const extra = dest.startsWith("g:") ? {} : readProps("cn", false).out;
+    const extra = dest.startsWith("g:") || dest === "pnl" ? {} : readProps("cn", false).out;
     try {
       let ne;
       if (dest === "jtask" && app) {
@@ -1091,6 +1140,7 @@
         const p = payloadOf(res), url = p && Array.isArray(p.pages) && p.pages[0] ? p.pages[0].url : null;
         if (url) { ne = { key: "jtask:" + pageId(url), id: pageId(url), url, src: "jtask", title, done: false, day, raw: null, prop: SRC.jtask.prop, row: Object.assign({}, extra, { "Job Application Tracker": JSON.stringify([app]) }) }; if (day) { applyLocal(ne, day, t1, t2); S.ev.push(ne); } }
       } else ne = await createIn(dest, title, day, t1, t2, false, extra);
+      pref.lastDest = dest; savePref();
       closeSheet(); render(); notifyTabs();
       if (ne && ne.id) pushUndo(`Criado em ${SRC[dest] ? SRC[dest].l : "Google Calendar"} · ${short(title)}`, () => removeEv(ne));
       else toast(`Criado em ${SRC[dest] ? SRC[dest].l : "Google Calendar"}`);
@@ -1413,6 +1463,7 @@
     });
     root.addEventListener("change", ev => {
       if (ev.target.id === "cn-dest") { $("cn-app-w").hidden = ev.target.value !== "jtask"; renderPropFields("cn", ev.target.value, null); }
+      if (ev.target.id === "cn-dest" || ev.target.id === "cf-cal") { const d = $(ev.target.id === "cn-dest" ? "cn-dot" : "cf-dot"), s = SRC[ev.target.value]; if (d && s) d.style.background = s.c; }
       if (ev.target.id === "cf-color") { const k = gKey(ev.target.dataset.cal); pref.sc[k] = ev.target.value; savePref(); if (SRC[k]) SRC[k].c = ev.target.value; render(); }
       if (ev.target.classList.contains("cal-mg-col")) { const k = ev.target.dataset.k; pref.sc[k] = ev.target.value; savePref(); if (SRC[k]) SRC[k].c = ev.target.value; render(); }
     });
