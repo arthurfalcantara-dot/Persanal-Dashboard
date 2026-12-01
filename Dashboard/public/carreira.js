@@ -167,7 +167,7 @@
   async function load(force) {
     if (C.loading) return;
     C.loading = true; $("c-refresh").disabled = true;
-    setStatus("Lendo o Notion…", "");
+    setStatus("Lendo o Notion…", ""); if (!C.loadedAt) { try { render(); } catch {} }
     try {
       const mcp = C.mcp || await window.claude?.use?.("mcp");
       if (!mcp) { setStatus(C.loadedAt ? "Última leitura salva" : "Sem conexão com o Notion", "warn"); banner("Entre no app para ler e atualizar suas candidaturas e competências no Notion."); return; }
@@ -568,7 +568,7 @@
   }
   function renderAgenda() {
     const items = agendaItems();
-    if (!items.length) { $("c-agenda").innerHTML = `<p class="empty">${C.loadedAt ? "Nada pendente: nenhum prazo nos próximos 45 dias nem tarefa aberta no Job Tasks." : "Os prazos e as tarefas aparecem aqui depois da leitura do Notion."}</p>`; return; }
+    if (!items.length) { $("c-agenda").innerHTML = !C.loadedAt && C.loading ? (window.painelSkel ? window.painelSkel(4) : "") : `<p class="empty">${C.loadedAt ? "Nada pendente: nenhum prazo nos próximos 45 dias nem tarefa aberta no Job Tasks." : "Os prazos e as tarefas aparecem aqui depois da leitura do Notion."}</p>`; return; }
     $("c-agenda").innerHTML = items.map(it => {
       const cls = dateClass(it.date);
       if (it.kind === "tarefa") {
@@ -592,7 +592,7 @@
   }
   function renderBoard() {
     const cols = APP_ST.filter(s => C.appFilter === "todas" || s.k !== "Done");
-    if (!C.apps.length) { $("c-board").innerHTML = `<p class="empty">${C.loadedAt ? "Nenhuma candidatura no Job Application Tracker. Use Nova candidatura ou leve uma vaga do radar." : "As candidaturas do Notion aparecem aqui."}</p>`; return; }
+    if (!C.apps.length) { $("c-board").innerHTML = !C.loadedAt && C.loading ? (window.painelSkel ? window.painelSkel(4) : "") : `<p class="empty">${C.loadedAt ? "Nenhuma candidatura no Job Application Tracker. Use Nova candidatura ou leve uma vaga do radar." : "As candidaturas do Notion aparecem aqui."}</p>`; return; }
     const lists = cols.map(s => [s, C.apps.filter(a => a.status === s.k).sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999") || a.name.localeCompare(b.name))]);
     $("c-board").style.gridTemplateColumns = lists.map(([, l]) => l.length ? "minmax(210px, 1fr)" : "144px").join(" ");
     $("c-board").innerHTML = lists.map(([s, list]) => `<div class="c-col${list.length ? "" : " z"}"><div class="c-col-h">${stPill(s.k)}<span class="n">${list.length}</span></div>${list.length ? list.map(appCard).join("") : `<p class="empty">Nenhuma</p>`}</div>`).join("");
@@ -743,7 +743,7 @@
       kpi("tasks", "Ações em aberto", openAct, "Tarefas e cursos ligados a competências") +
       kpi("gauge", "Autoavaliação média", avg === null ? "—" : n1(avg), rated.length ? `Rating do Notion, escala 0 a 10` : "Sem notas no Notion") +
       kpi("chat", "Treinos em 30 dias", recent.length, scored.length ? `Nota média ${n1(scored.reduce((s, n) => s + n, 0) / scored.length)}` : "Nenhum treino avaliado");
-    if (!C.comps.length) { $("c-matrix").innerHTML = `<p class="empty">As competências aparecem depois da leitura do Notion.</p>`; }
+    if (!C.comps.length) { $("c-matrix").innerHTML = !C.loadedAt && C.loading ? (window.painelSkel ? window.painelSkel(4) : "") : `<p class="empty">As competências aparecem depois da leitura do Notion.</p>`; }
     else {
       const head = `<div class="c-mh"><span>Competência</span><span>Autoavaliação</span><span>Evidência</span><span>Histórias</span><span>Ações</span><span>Demanda</span></div>`;
       const pri = new Set(priorities().filter(p => p.dm.active).map(p => p.c.key));

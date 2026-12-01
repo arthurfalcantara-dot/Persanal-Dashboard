@@ -167,9 +167,35 @@
     return { id: pageId(r.url), url: r.url, name: clean(r.Name), day: d.slice(0, 10), amt, inc, cat: clean(r.Category), sub: clean(r.Subcategory), raw: rawD(r, "Date") };
   }
 
+  // ---------- foto local para abrir na hora ----------
+  // guarda o que foi lido do Notion e do Google (janela de -45 a +120 dias) e desenha isso ao abrir, antes da releitura
+  const SNAP_KEY = "painel.snap.cal", REV = new Set(["start", "end", "origStart"]);
+  let snapT;
+  function snapSave() {
+    clearTimeout(snapT);
+    snapT = setTimeout(() => {
+      try {
+        const a = shift(todayISO(), -45), b = shift(todayISO(), 120), win = e => e.day >= a && e.day <= b;
+        const strip = e => { const o = {}; for (const k in e) if (typeof e[k] !== "function") o[k] = e[k]; return o; };
+        localStorage.setItem(SNAP_KEY, JSON.stringify({ at: Date.now(), ev: S.ev.filter(win).map(strip), habits: S.habits.filter(h => h.day >= a), finPast: S.finPast, apps: S.apps, appNames: S.appNames || {}, g: { cals: S.g.cals, ev: S.g.ev.filter(win).map(strip) } }));
+      } catch { /* cheio ou bloqueado: abre sem a foto */ }
+    }, 400);
+  }
+  function snapLoad() {
+    try {
+      const j = JSON.parse(localStorage.getItem(SNAP_KEY) || "null");
+      if (!j || !j.at || Date.now() - j.at > 14 * 864e5) return false;
+      const rev = e => { for (const k of REV) if (e[k]) e[k] = new Date(e[k]); return e; };
+      S.ev = (j.ev || []).map(rev); S.habits = j.habits || []; S.finPast = j.finPast || {}; S.apps = j.apps || []; S.appNames = j.appNames || {};
+      if (j.g && Array.isArray(j.g.cals) && j.g.cals.length) { S.g.cals = j.g.cals; gRegister(); S.g.ev = (j.g.ev || []).map(rev); }
+      S.snapAt = j.at;
+      setStatus(`Notion · foto de ${new Date(j.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}, atualizando…`, "");
+      return true;
+    } catch { return false; }
+  }
   async function load(force) {
     if (S.loading) return;
-    S.loading = true; setStatus("Lendo o Notion…", "");
+    S.loading = true; setStatus(S.snapAt ? "Atualizando…" : "Lendo o Notion…", ""); if (!S.snapAt && !S.loadedAt && S.started) render();
     try {
       const mcp = S.mcp || await window.claude?.use?.("mcp");
       if (!mcp) { setStatus("Sem conexão com o Notion", "warn"); banner("Entre no app para ver e editar o calendário."); return; }
@@ -203,9 +229,12 @@
         for (const row of r.value) { const e = NORM[k](row); if (e) ev.push(e); }
       });
       // job tasks: subtarefas sem data não aparecem; as com data, sim
-      S.ev = ev; S.err = err; S.loadedAt = Date.now();
+      const allBad = Object.keys(err).length === keys.length;
+      if (allBad && S.snapAt) S.err = err; // sem rede: fica a foto local
+      else { S.ev = ev; S.err = err; S.loadedAt = Date.now(); S.snapAt = null; snapSave(); }
       const failed = Object.keys(err);
-      if (failed.length === keys.length) { setStatus("Falha ao ler o Notion", "err"); banner(errCopy(err[keys[0]])); }
+      if (failed.length === keys.length && S.snapAt) { setStatus(`Sem conexão · foto de ${new Date(S.snapAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`, "warn"); }
+      else if (failed.length === keys.length) { setStatus("Falha ao ler o Notion", "err"); banner(errCopy(err[keys[0]])); }
       else if (failed.length) { setStatus("Notion · leitura parcial", "warn"); banner(`Não consegui ler: ${failed.map(k => (SRC[k === "apps" ? "prazo" : k] || {}).l || k).join(", ")}. ${errCopy(err[failed[0]])}`); }
       else { setStatus(`Notion · ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`, "live"); banner(null); }
       render();
@@ -317,7 +346,9 @@
       const ev = [], bad = [];
       res.forEach((r, i) => { const c = S.g.cals[i]; if (r.status !== "fulfilled") { bad.push([c, r.reason]); return; } for (const x of r.value) { const e = gEv(c, x); if (e) ev.push(e); } });
       gRegister();
-      S.g.ev = ev; S.g.from = from; S.g.to = to; S.g.ok = true;
+      const gDown = bad.length && bad.length === S.g.cals.length;
+      if (!(gDown && S.g.ev.length)) { S.g.ev = ev; snapSave(); } // sem rede: ficam os eventos da foto
+      S.g.from = from; S.g.to = to; S.g.ok = true;
       S.g.err = bad.length === S.g.cals.length && bad.length ? bad[0][1] : null;
       if (S.g.err) gStatus("Google · falhou", "err", gErrCopy(S.g.err));
       else if (bad.length) gStatus("Google · parcial", "warn", `Não li: ${bad.map(b => b[0].name).join(", ")}. ${gErrCopy(bad[0][1])}`);
@@ -621,7 +652,7 @@
       if (!evs.length && !hb.length) continue;
       h += `<div class="cal-ag-day${day === t ? " today" : ""}"><div class="cal-ag-h"><button type="button" data-goday="${day}"><b>${day === t ? "Hoje" : ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"][d.getDay()]}</b> <small>${d.getDate()} de ${MON[d.getMonth()]}</small></button><button type="button" class="btn ghost" data-new="${day}">+ Tarefa</button></div>${hb.length ? `<div class="cal-ag-row"><span class="cal-ag-t"></span>${habitChip(day, hb)}</div>` : ""}${evs.map(e => `<div class="cal-ag-row"><span class="cal-ag-t">${!e.allDay && e.start ? hm(e.start) : ""}</span>${chip(e)}<small class="cal-ag-m">${esc([SRC[e.src].l, e.meta].filter(Boolean).join(" · "))}</small></div>`).join("")}</div>`;
     }
-    return h || `<p class="empty">${S.loadedAt ? "Nada com data nas próximas três semanas." : "Os itens aparecem aqui depois da leitura do Notion."}</p>`;
+    return h || (!S.loadedAt && !S.snapAt && S.loading ? (window.painelSkel ? window.painelSkel(4) : "") : `<p class="empty">${S.loadedAt ? "Nada com data nas próximas três semanas." : "Os itens aparecem aqui depois da leitura do Notion."}</p>`);
   }
   // ---------- lista de calendários (barra lateral retrátil) ----------
   const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
@@ -820,7 +851,7 @@
     const box = $(pfx + "-props"); if (!box) return;
     box.dataset.dest = dest; box.innerHTML = "";
     if (!DS[dest] || !S.mcp) return;
-    box.innerHTML = `<p class="c-mini">Lendo as propriedades de ${esc(SRC[dest].l)}…</p>`;
+    box.innerHTML = `<p class="c-mini">${window.painelSpin ? window.painelSpin(`Lendo as propriedades de ${esc(SRC[dest].l)}…`) : `Lendo as propriedades de ${esc(SRC[dest].l)}…`}</p>`;
     let sc; try { sc = await schemaOf(dest); } catch (err) { if (box.isConnected && box.dataset.dest === dest) box.innerHTML = `<p class="c-mini">Não consegui ler as propriedades desta base. ${esc(errCopy(err))}</p>`; return; }
     if (!box.isConnected || box.dataset.dest !== dest) return;
     const skip = skipProps(dest, !!e && !foreign), row = (e && e.row) || {};
@@ -1504,7 +1535,7 @@
   }
   window.addEventListener("painel:calendario", () => {
     if (!S.started) {
-      S.started = true; bind(); initDb(); render(); load(false);
+      S.started = true; bind(); initDb(); snapLoad(); render(); load(false);
       // a barra de controles sobe para a mesma linha do título "Agenda" (PC e celular)
       { const bar = document.querySelector("#view-calendario .cal-bar"), hd = document.querySelector("#view-calendario > header.page"); if (bar && hd && bar.parentElement !== hd) hd.appendChild(bar); }
       // no computador, status do Notion/Google e "Atualizar" descem para a linha das visualizações (a de cima some)

@@ -9,7 +9,11 @@ let sb = null;          // cliente Supabase (login + banco)
 let session = null;
 
 export async function init() {
-  const cfg = await fetch("/api/config").then(r => r.json()).catch(() => ({}));
+  // abertura rápida: usa a configuração guardada da última vez e só confere com o servidor em segundo plano
+  const CFG_KEY = "painel.cfg";
+  let cfg = null; try { cfg = JSON.parse(localStorage.getItem(CFG_KEY) || "null"); } catch {}
+  const fresh = fetch("/api/config").then(r => r.json()).then(c => { if (c && c.supabaseUrl && c.supabaseAnonKey) { try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch {} } return c; }).catch(() => ({}));
+  if (!cfg || !cfg.supabaseUrl || !cfg.supabaseAnonKey) cfg = await fresh;
   if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) throw new Error("O servidor ainda não tem SUPABASE_URL e SUPABASE_ANON_KEY configurados.");
   sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
   session = (await sb.auth.getSession()).data.session;

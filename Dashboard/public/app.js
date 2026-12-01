@@ -40,7 +40,8 @@ document.querySelectorAll("[data-look] button").forEach(b => b.addEventListener(
 }));
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyIcon);
 applyIcon(); lookPaint();
-document.querySelectorAll("[data-act=out]").forEach(b => b.onclick = () => auth.signOut());
+// sair apaga as fotos locais (agenda etc.) guardadas para a abertura rápida
+document.querySelectorAll("[data-act=out]").forEach(b => b.onclick = () => { try { Object.keys(localStorage).filter(k => k.startsWith("painel.snap")).forEach(k => localStorage.removeItem(k)); } catch {} auth.signOut(); });
 
 // ---------- navegação por abas (#hash) ----------
 const NAMES = { config: "Configurações", saude: "Saúde & corpo", financas: "Finanças", self: "Self Improvement", carreira: "Carreira", agenda: "Agenda", estudos: "Leitura & estudos" };
@@ -79,7 +80,7 @@ window.claude = { use: async cap => {
   if (cap === "sample") { try { return (await health()).anthropic ? sample : null; } catch { return null; } }
   return null;
 } };
-const TAB_JS = { financas: "/financas.js?v=3", self: "/self.js?v=3", carreira: "/carreira.js?v=3", agenda: "/calendario.js?v=20", saude: "/saude.js?v=8" }, tabP = {};
+const TAB_JS = { financas: "/financas.js?v=3", self: "/self.js?v=3", carreira: "/carreira.js?v=4", agenda: "/calendario.js?v=22", saude: "/saude.js?v=8" }, tabP = {};
 function loadTab(name) {
   return tabP[name] || (tabP[name] = new Promise((ok, bad) => {
     const s = document.createElement("script"); s.src = TAB_JS[name]; s.onload = ok; s.onerror = bad; document.body.appendChild(s);
@@ -243,7 +244,7 @@ async function checks() {
   } catch (e) { box.innerHTML = row(false, "Servidor", e.message); }
 }
 async function workouts() {
-  const box = $("c-workouts"); box.innerHTML = `<p class="hint">Carregando…</p>`;
+  const box = $("c-workouts"); box.innerHTML = window.painelSkel(3);
   try {
     const rows = await notion.query(DS.workouts, { sorts: [{ property: "Date", direction: "descending" }], page_size: 6 });
     if (!rows.length) { box.innerHTML = `<p class="hint">Nenhum treino encontrado. A integração tem acesso ao Workout Tracker?</p>`; return; }
@@ -304,6 +305,28 @@ async function googleCard() {
 }
 let toastAT; function toastApp(t) { const el = $("toast"); if (!el) return; el.textContent = t; el.hidden = false; clearTimeout(toastAT); toastAT = setTimeout(() => { el.hidden = true; }, 3200); }
 
+// ---------- carregamento: skeleton quando o formato da lista é conhecido; spinner quando não é ----------
+window.painelSkel = (n = 3) => `<div class="sk" aria-busy="true" aria-label="Carregando">${Array.from({ length: n }, (_, i) => `<div class="sk-row"><i class="skeleton"></i><span><b class="skeleton" style="width:${[72, 58, 66, 48][i % 4]}%"></b><b class="skeleton"></b></span></div>`).join("")}</div>`;
+window.painelSpin = t => `<span class="spin-row" role="status"><i class="spin" aria-hidden="true"></i>${t || "Carregando…"}</span>`;
+
+// ---------- teclado: o campo em foco nunca fica coberto, e as folhas sobem para cima do teclado ----------
+// --kb = altura do teclado (visualViewport); --vvh = altura visível. Com o teclado aberto a barra de abas some.
+if (window.visualViewport) {
+  const vv = visualViewport, root = document.documentElement;
+  const fit = () => { const kb = Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)); root.style.setProperty("--kb", kb + "px"); root.style.setProperty("--vvh", Math.round(vv.height) + "px"); root.classList.toggle("kb-open", kb > 120); };
+  vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); fit();
+}
+document.addEventListener("focusin", e => {
+  const el = e.target;
+  if (!el.matches || !el.matches("input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=button]):not([type=submit]), textarea, [contenteditable=true]")) return;
+  // espera o teclado terminar de subir e só rola se o campo estiver fora da parte visível
+  setTimeout(() => {
+    if (document.activeElement !== el) return;
+    const r = el.getBoundingClientRect(), vh = window.visualViewport ? visualViewport.height : innerHeight;
+    if (r.bottom > vh - 16 || r.top < 8) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, 320);
+});
+
 // ---------- barra de abas do celular: minimiza ao rolar para baixo e volta ao subir ou no topo (HIG · Tab bars) ----------
 {
   let lastY = scrollY, acc = 0;
@@ -340,4 +363,14 @@ function show(signedIn) {
 })();
 
 // app instalável / offline: registra o service worker
-if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+if ("serviceWorker" in navigator) {
+  addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+  // a casca vem do cache; quando uma versão nova é instalada, avisa e recarrega com um toque
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!had) return;
+    const el = $("toast"); if (!el) return;
+    el.innerHTML = `Nova versão do painel. <button type="button" class="linkbtn" id="sw-reload">Recarregar</button>`; el.hidden = false; clearTimeout(toastAT);
+    $("sw-reload").onclick = () => location.reload();
+  });
+}

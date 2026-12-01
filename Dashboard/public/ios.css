@@ -1052,3 +1052,22 @@ html.cal-fixed #view-calendario .cal-wrap { align-items: stretch; }
 .cal-dest { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cal-dest > i { flex: none; width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 12%, transparent); }
 .cal-dest > select { flex: 1; min-width: 0; }
+
+/* ===== teclado aberto (iPhone): folhas acima do teclado, sem barra de abas nem botão flutuante ===== */
+@media (max-width: 760px) {
+  html.kb-open .tabs, html.kb-open .fab, html.kb-open #cal-add { display: none !important; }
+  html.kb-open .modal { padding-bottom: var(--kb, 0px); }
+  html.kb-open .modal-box, html.kb-open .tr-sheet-box, html.kb-open .ft-sheet-box { max-height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top, 0px) - 8px); }
+}
+
+/* ===== carregamento: skeleton (formato conhecido) e spinner (formato desconhecido) ===== */
+.sk { display: grid; gap: 14px; padding: 6px 0; }
+.sk-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; align-items: center; }
+.sk-row > i { height: 34px; border-radius: 10px; }
+.sk-row > span { display: grid; gap: 7px; }
+.sk-row b { display: block; height: 12px; border-radius: 6px; }
+.sk-row b + b { width: 38%; height: 10px; opacity: .7; }
+.spin-row { display: inline-flex; align-items: center; gap: 8px; }
+.spin { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 22%, transparent); border-top-color: currentColor; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
