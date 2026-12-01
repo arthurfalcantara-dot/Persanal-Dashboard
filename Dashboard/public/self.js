@@ -44,7 +44,12 @@
     mcp: null, db: null, cfg: null, started: false, loading: false, loadedAt: null,
     habits: [], goals: [], tasks: {}, books: {}, booksLoaded: false, tagColor: {}, ptasks: [],
     sub: "visao", day: todayISO, range: 14, sel: null, gfilter: "ativas", busy: new Set(),
+    hf: "todos", hv: "lista", hidden: [], showHidden: false, hm: null,
   };
+  // preferências locais da lista de hábitos (filtro, lista/grade, ocultos)
+  const HPREF = "painel.hab.pref";
+  try { const p = JSON.parse(localStorage.getItem(HPREF) || "null"); if (p) { S.hf = p.hf || S.hf; S.hv = p.hv || S.hv; S.hidden = Array.isArray(p.hidden) ? p.hidden : []; } } catch {}
+  const saveHPref = () => { try { localStorage.setItem(HPREF, JSON.stringify({ hf: S.hf, hv: S.hv, hidden: S.hidden })); } catch {} };
 
   // ---------- derivados ----------
   let IDX = null;
@@ -228,8 +233,13 @@
   async function toggleHabit(h) {
     const was = h.done; h.done = !was;
     // dia que já passou volta como "Not Done" (não acumula atrasados); hoje volta como "Not started"
+    if (h.done && navigator.vibrate) { try { navigator.vibrate(12); } catch {} }
+    const day = (IDX.byDate[h.date] || []).filter(x => !S.hidden.includes(x.name));
+    if (h.done && day.length > 1 && day.every(x => x.done)) confetti();
+    if (S.hInfo) openHabit(S.hInfo);
     const ok = await setStatusProp(h, h.done ? "Done" : (h.date < todayISO ? "Not Done" : "Not started"), "o hábito");
     if (!ok) { h.done = was; render(); }
+    if (S.hInfo) openHabit(S.hInfo);
   }
   async function togglePT(t) {
     const was = t.done; t.done = !was;
@@ -268,37 +278,97 @@
 
   // ---------- render: hábitos ----------
   function renderKpis() {
-    const t = rateRange(null, todayISO, todayISO, true);
+    const d = S.day, isToday = d === todayISO;
+    const rows = (IDX.byDate[d] || []).filter(h => !S.hidden.includes(h.name));
+    const done = rows.filter(h => h.done).length, tot = rows.length, left = tot - done;
+    const next = rows.filter(h => !h.done).sort((a, b) => IDX.names.indexOf(a.name) - IDX.names.indexOf(b.name))[0];
     const w = rateRange(null, shift(todayISO, -6), todayISO);
     const m = rateRange(null, shift(todayISO, -29), todayISO);
     const pm = rateRange(null, shift(todayISO, -59), shift(todayISO, -30));
     const ps = perfectStreak();
     const delta = m.r != null && pm.r != null ? Math.round((m.r - pm.r) * 100) : null;
+    const line = !tot ? (isToday ? "Nenhum hábito programado ainda hoje" : "Nenhum hábito neste dia")
+      : !left ? (isToday ? "Dia completo. Tudo feito hoje." : "Dia completo.")
+      : `${left} ${left === 1 ? "pendente" : "pendentes"}${isToday ? " hoje" : ""}${next ? ` · próximo: ${next.name}` : ""}`;
     $("hb-kpis").innerHTML = `
-      <div class="kpi with-ring">${ring(t.r)}<div><div class="label">Hoje</div><div class="value">${t.done} de ${t.tot}</div><div class="sub">${t.tot ? (t.done === t.tot ? "Dia completo" : `${t.tot - t.done} pendente${t.tot - t.done > 1 ? "s" : ""}`) : "Nenhum hábito programado"}</div></div></div>
-      <div class="kpi"><div class="label"><i class="ic" data-i="flame"></i>Sequência de dias completos</div><div class="value">${ps.n} ${ps.n === 1 ? "dia" : "dias"}</div><div class="sub">Recorde: ${ps.best} ${ps.best === 1 ? "dia" : "dias"}</div></div>
-      <div class="kpi"><div class="label"><i class="ic" data-i="calendar"></i>Últimos 7 dias</div><div class="value">${w.r == null ? "—" : pct(w.r)}</div><div class="sub">${w.done} de ${w.tot} feitos</div></div>
-      <div class="kpi"><div class="label"><i class="ic" data-i="calendar"></i>Últimos 30 dias</div><div class="value">${m.r == null ? "—" : pct(m.r)}</div><div class="sub">${delta == null ? `${m.done} de ${m.tot} feitos` : `<span class="delta ${delta >= 0 ? "good" : "bad"}">${delta >= 0 ? "+" : ""}${delta} p.p.</span> vs 30 dias anteriores`}</div></div>`;
+      <section class="hb-hero card" style="--c:var(--tint)">
+        <div class="hb-hero-ring">${ring(tot ? done / tot : 0, 92)}<span class="hb-hero-pct">${tot ? Math.round(done / tot * 100) : 0}%</span></div>
+        <div class="hb-hero-txt"><div class="label">${esc(isToday ? "Hoje" : dayLabel(d))}</div><div class="hb-hero-v">${done} de ${tot} feitos</div><div class="sub">${esc(line)}</div></div>
+        <div class="hb-hero-stats">
+          <div><span class="label" title="Dias seguidos com todos os hábitos feitos"><i class="ic" data-i="flame"></i>Sequência</span><b>${ps.n}</b><small>recorde ${ps.best}</small></div>
+          <div><span class="label">7 dias</span><b>${w.r == null ? "—" : pct(w.r)}</b><small>${w.done}/${w.tot}</small></div>
+          <div><span class="label">30 dias</span><b>${m.r == null ? "—" : pct(m.r)}</b><small>${delta == null ? `${m.done}/${m.tot}` : `<span class="delta ${delta >= 0 ? "good" : "bad"}">${delta >= 0 ? "+" : ""}${delta} p.p.</span>`}</small></div>
+        </div>
+      </section>`;
   }
+  // taxa de um hábito em N dias até `to` (só dias em que a página existia)
+  function habRate(name, days, to = todayISO) {
+    const m = IDX.byName[name] || {}; let tot = 0, dn = 0;
+    for (let i = 0; i < days; i++) { const h = m[shift(to, -i)]; if (!h) continue; tot++; if (h.done) dn++; }
+    return { tot, dn, r: tot ? dn / tot : null };
+  }
+  // faixa de 7 dias terminando em `to`: feito · não feito · pendente (hoje) · não programado
+  function weekStrip(name, to) {
+    const m = IDX.byName[name] || {};
+    return `<span class="hb-week" aria-hidden="true">${Array.from({ length: 7 }, (_, i) => { const d = shift(to, i - 6), h = m[d]; const k = !h ? "off" : h.done ? "on" : d === todayISO ? "pend" : "miss"; return `<i class="${k}" title="${ddmm(d)}"></i>`; }).join("")}</span>`;
+  }
+  const flame = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5c.4 2.2 3.8 3.8 3.8 7.6A3.8 3.8 0 0 1 8 13a3.8 3.8 0 0 1-3.8-3.9c0-1.7 1-2.8 1.8-3.6.1 1.1.6 1.8 1.3 2.1C7 5.6 7.1 3.4 8 1.5Z" fill="currentColor"/></svg>`;
   function renderDay() {
-    const d = S.day, rows = (IDX.byDate[d] || []).slice();
+    const d = S.day, all = (IDX.byDate[d] || []).slice();
     $("hb-day-title").textContent = dayLabel(d);
     $("hb-next").disabled = d >= todayISO;
     $("hb-prev").disabled = d <= IDX.first;
     $("hb-today").hidden = d === todayISO;
-    if (!rows.length) { $("hb-list").innerHTML = `<p class="empty">${d === todayISO ? "Nenhum hábito criado hoje ainda. Os modelos recorrentes do Notion criam as páginas ao longo do dia." : "Nenhum hábito programado neste dia."}</p>`; return; }
+    const hiddenHere = all.filter(h => S.hidden.includes(h.name));
+    const rows = S.showHidden ? all : all.filter(h => !S.hidden.includes(h.name));
+    const nP = rows.filter(h => !h.done).length, nD = rows.length - nP;
+    const tools = `<div class="hb-tools"><div class="seg" role="group" aria-label="Filtrar hábitos">${[["pend", `Pendentes · ${nP}`], ["feitos", `Feitos · ${nD}`], ["todos", "Todos"]].map(([k, l]) => `<button type="button" data-hf="${k}" aria-pressed="${S.hf === k}">${l}</button>`).join("")}</div><div class="seg hb-vsel" role="group" aria-label="Exibição"><button type="button" data-hv="lista" aria-pressed="${S.hv === "lista"}" title="Lista" aria-label="Lista"><svg viewBox="0 0 16 16"><path d="M5 4h8M5 8h8M5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button><button type="button" data-hv="grade" aria-pressed="${S.hv === "grade"}" title="Grade" aria-label="Grade"><svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="4.5" height="4.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button></div></div>`;
+    const foot = hiddenHere.length ? `<button type="button" class="linkbtn hb-hidden-t" data-hshow>${S.showHidden ? "Esconder os ocultos" : `${hiddenHere.length} ${hiddenHere.length === 1 ? "oculto" : "ocultos"} · mostrar`}</button>` : "";
+    if (!all.length && !S.loadedAt && S.loading && window.painelSkel) { $("hb-list").innerHTML = window.painelSkel(5); return; }
+    if (!all.length) { $("hb-list").innerHTML = `<p class="empty">${d === todayISO ? "Nenhum hábito criado hoje ainda. Os modelos recorrentes do Notion criam as páginas ao longo do dia." : "Nenhum hábito programado neste dia."}</p>`; return; }
+    const shown = rows.filter(h => S.hf === "pend" ? !h.done : S.hf === "feitos" ? h.done : true);
     const groups = {};
-    for (const h of rows) (groups[h.tag] ||= []).push(h);
+    for (const h of shown) (groups[h.tag] ||= []).push(h);
     const order = Object.keys(groups).sort((a, b) => ((TAG_ORDER.indexOf(a) + 100) % 100) - ((TAG_ORDER.indexOf(b) + 100) % 100));
-    $("hb-list").innerHTML = order.map(tag => {
-      const items = groups[tag].sort((a, b) => IDX.names.indexOf(a.name) - IDX.names.indexOf(b.name));
-      const done = items.filter(h => h.done).length;
-      return `<div class="hb-group" style="--c:${colorOf(tag)}"><div class="eyebrow"><i></i>${esc(tagLabel(tag))} · ${done}/${items.length}</div><div class="hb-items">${items.map(h => {
-        const st = habitStreak(h.name), g = goalById(linkedGoal(h.name));
-        const meta = [st ? (st === 1 ? "1 dia seguido" : `${st} dias seguidos`) : null, g ? "→ " + g.name : null].filter(Boolean).join(" · ") || "Comece a sequência";
-        return `<button class="hb-item${S.busy.has(h.id) ? " busy" : ""}" data-hid="${esc(h.id)}" aria-pressed="${h.done}"><span class="chk">${CHECK}</span><span class="txt"><span class="nm">${esc(h.name)}</span><span class="meta">${esc(meta)}</span></span></button>`;
-      }).join("")}</div></div>`;
-    }).join("");
+    const item = h => {
+      const st = habitStreak(h.name), r30 = habRate(h.name, 30), g = goalById(linkedGoal(h.name)), hid = S.hidden.includes(h.name);
+      const meta = [st ? `<span class="hb-st">${flame}${st}</span>` : "", r30.r != null ? `${pct(r30.r)} em 30 dias` : "", g ? esc("→ " + g.name) : "", hid ? "oculto" : ""].filter(Boolean).join(" · ") || "Comece a sequência";
+      return `<div class="hb-row${h.done ? " done" : ""}${S.busy.has(h.id) ? " busy" : ""}${hid ? " is-hidden" : ""}" style="--c:${colorOf(h.tag)}"><button type="button" class="hb-ck" data-hid="${esc(h.id)}" aria-pressed="${h.done}" aria-label="${h.done ? "Desmarcar" : "Marcar"} ${esc(h.name)}">${CHECK}</button><button type="button" class="hb-main" data-hinfo="${esc(h.name)}" aria-label="Detalhes de ${esc(h.name)}">${S.hv === "grade" ? `<span class="hb-tag">${esc(tagLabel(h.tag))}</span>` : ""}<span class="nm">${esc(h.name)}</span><span class="meta">${meta}</span></button>${weekStrip(h.name, d)}</div>`;
+    };
+    const body = !shown.length ? `<p class="empty">${S.hf === "pend" ? "Nada pendente. 🎉" : "Nenhum hábito feito ainda neste dia."}</p>`
+      : S.hv === "grade" ? `<div class="hb-rows grid">${order.flatMap(tag => groups[tag].sort((a, b) => IDX.names.indexOf(a.name) - IDX.names.indexOf(b.name))).map(item).join("")}</div>`
+      : order.map(tag => { const items = groups[tag].sort((a, b) => IDX.names.indexOf(a.name) - IDX.names.indexOf(b.name)); const all2 = (IDX.byDate[d] || []).filter(h => h.tag === tag && (S.showHidden || !S.hidden.includes(h.name))); return `<div class="hb-group" style="--c:${colorOf(tag)}"><div class="eyebrow"><i></i>${esc(tagLabel(tag))} · ${all2.filter(h => h.done).length}/${all2.length}</div><div class="hb-rows ${S.hv === "grade" ? "grid" : ""}">${items.map(item).join("")}</div></div>`; }).join("");
+    $("hb-list").innerHTML = tools + body + foot;
+  }
+  // ---------- ficha do hábito (folha inferior) ----------
+  function openHabit(name) {
+    if (!IDX.byName[name]) return;
+    S.hInfo = name; S.hm = S.hm || todayISO.slice(0, 7);
+    let sh = $("hb-sheet");
+    if (!sh) { sh = document.createElement("div"); sh.id = "hb-sheet"; sh.className = "modal hb-sheet"; sh.setAttribute("role", "dialog"); sh.setAttribute("aria-modal", "true"); sh.innerHTML = `<div class="modal-box hb-sheet-box" id="hb-sheet-box"></div>`; document.body.appendChild(sh); sh.addEventListener("click", e => { if (e.target === sh) closeHabit(); }); }
+    const m = IDX.byName[name], tag = IDX.tags[name], [Y, M] = S.hm.split("-").map(Number);
+    const first = new Date(Y, M - 1, 1), days = new Date(Y, M, 0).getDate(), lead = (first.getDay() + 6) % 7;
+    const cells = Array.from({ length: lead }, () => `<span></span>`).concat(Array.from({ length: days }, (_, i) => {
+      const d = `${S.hm}-${String(i + 1).padStart(2, "0")}`, h = m[d], k = !h ? "off" : h.done ? "on" : d === todayISO ? "pend" : d > todayISO ? "fut" : "miss";
+      return h ? `<button type="button" class="hb-cd ${k}${d === todayISO ? " today" : ""}" data-hid="${esc(h.id)}" aria-pressed="${h.done}" aria-label="${ddmm(d)}: ${h.done ? "feito" : "não feito"}">${i + 1}</button>` : `<span class="hb-cd off${d === todayISO ? " today" : ""}">${i + 1}</span>`;
+    })).join("");
+    const r30 = habRate(name, 30), r90 = habRate(name, 90), tot = Object.values(m).filter(h => h.done).length, g = goalById(linkedGoal(name)), hid = S.hidden.includes(name);
+    const MES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+    $("hb-sheet-box").innerHTML = `<div class="hb-sh-h" style="--c:${colorOf(tag)}"><div><div class="eyebrow"><i></i>${esc(tagLabel(tag))}${IDX.cad[name] ? ` · ${esc(IDX.cad[name])}` : ""}</div><h3>${esc(name)}</h3></div><button type="button" class="btn ghost" data-hclose>Fechar</button></div>
+      <div class="hb-sh-stats" style="--c:${colorOf(tag)}"><div><b>${flame}${habitStreak(name)}</b><span>sequência atual</span></div><div><b>${habitBest(name)}</b><span>recorde</span></div><div><b>${r30.r == null ? "—" : pct(r30.r)}</b><span>30 dias</span></div><div><b>${r90.r == null ? "—" : pct(r90.r)}</b><span>90 dias</span></div><div><b>${tot}</b><span>vezes no total</span></div></div>
+      <div class="hb-cal" style="--c:${colorOf(tag)}"><div class="hb-cal-h"><button type="button" class="iconbtn" data-hm="-1" aria-label="Mês anterior">‹</button><b>${MES[M - 1][0].toUpperCase() + MES[M - 1].slice(1)} de ${Y}</b><button type="button" class="iconbtn" data-hm="1" aria-label="Próximo mês"${S.hm >= todayISO.slice(0, 7) ? " disabled" : ""}>›</button></div><div class="hb-cal-w">${["S", "T", "Q", "Q", "S", "S", "D"].map(x => `<span>${x}</span>`).join("")}</div><div class="hb-cal-g">${cells}</div><p class="hint">Toque num dia programado para marcar ou desmarcar.</p></div>
+      ${g ? `<p class="hb-sh-goal">Ligado à meta <b>${esc(g.name)}</b></p>` : ""}
+      <div class="c-actions"><button type="button" class="btn ghost" data-hheat="${esc(name)}">Ver no mapa do ano</button><button type="button" class="btn ghost" data-hhide="${esc(name)}">${hid ? "Mostrar na lista" : "Ocultar da lista"}</button></div>`;
+    sh.hidden = false;
+  }
+  function closeHabit() { const sh = $("hb-sheet"); if (sh) sh.hidden = true; S.hInfo = null; }
+  // confete discreto quando o dia fica completo
+  function confetti() {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const box = document.createElement("div"); box.className = "hb-confetti"; box.setAttribute("aria-hidden", "true");
+    const C = ["#ff375f", "#ff9f0a", "#ffd60a", "#30d158", "#0a84ff", "#bf5af2"];
+    box.innerHTML = Array.from({ length: 70 }, (_, i) => `<i style="left:${Math.random() * 100}%;background:${C[i % C.length]};animation-delay:${Math.random() * .35}s;animation-duration:${1.4 + Math.random() * 1.1}s;--x:${(Math.random() - .5) * 160}px;--r:${Math.random() * 720}deg"></i>`).join("");
+    document.body.appendChild(box); setTimeout(() => box.remove(), 3000);
   }
   function renderTags() {
     const from = shift(todayISO, -29), out = [];
@@ -587,6 +657,22 @@
   const findTask = id => S.tasks[id];
   document.addEventListener("click", e => {
     if (!S.started) return;
+    if (e.target.closest("[data-hclose]")) { closeHabit(); return; }
+    const hf = e.target.closest("#view-self [data-hf]");
+    if (hf) { S.hf = hf.dataset.hf; saveHPref(); render(); return; }
+    const hv = e.target.closest("#view-self [data-hv]");
+    if (hv) { S.hv = hv.dataset.hv; saveHPref(); render(); return; }
+    if (e.target.closest("#view-self [data-hshow]")) { S.showHidden = !S.showHidden; render(); return; }
+    const hi = e.target.closest("#view-self [data-hinfo]");
+    if (hi) { S.hm = S.day.slice(0, 7); openHabit(hi.dataset.hinfo); return; }
+    const hmv = e.target.closest("#hb-sheet [data-hm]");
+    if (hmv) { const [y, m] = S.hm.split("-").map(Number), dt = new Date(y, m - 1 + +hmv.dataset.hm, 1); S.hm = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`; openHabit(S.hInfo); return; }
+    const hhd = e.target.closest("#hb-sheet [data-hhide]");
+    if (hhd) { const n = hhd.dataset.hhide; S.hidden = S.hidden.includes(n) ? S.hidden.filter(x => x !== n) : S.hidden.concat(n); saveHPref(); render(); openHabit(n); return; }
+    const hht = e.target.closest("#hb-sheet [data-hheat]");
+    if (hht) { S.sel = hht.dataset.hheat; closeHabit(); render(); $("hb-heat")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    const hsc = e.target.closest("#hb-sheet [data-hid]");
+    if (hsc) { const h = findHabit(hsc.dataset.hid); if (h && !S.busy.has(h.id)) toggleHabit(h); return; }
     const hb = e.target.closest("#view-self [data-hid]");
     if (hb) { const h = findHabit(hb.dataset.hid); if (h && !S.busy.has(h.id)) toggleHabit(h); return; }
     const pk = e.target.closest("#view-self [data-ptid]");
