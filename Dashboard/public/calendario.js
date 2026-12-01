@@ -98,7 +98,7 @@
   try { const p = JSON.parse(localStorage.getItem(PREF_KEY) || "null"); if (p && p.view) { pref = Object.assign({ view: "month", off: [], gc: {} }, p); } else if (window.matchMedia("(max-width: 640px)").matches) pref.view = "agenda"; } catch {}
   if (pref.v !== 2) { if (!pref.off.includes("prazo")) pref.off.push("prazo"); pref.v = 2; }
   pref.gc = pref.gc || {}; pref.sc = pref.sc || {}; pref.gx = pref.gx || {};
-  if (pref.mgr === undefined) pref.mgr = !window.matchMedia("(max-width: 900px)").matches;
+  if (pref.mgr === undefined || window.matchMedia("(max-width: 900px)").matches) pref.mgr = !window.matchMedia("(max-width: 900px)").matches; // no celular a gaveta sempre começa fechada
   const DEFC = {}; for (const k in SRC) { DEFC[k] = SRC[k].c; if (pref.sc[k]) SRC[k].c = pref.sc[k]; }
   // onde abrir cada base: a própria base no Notion (sem a view), ou a aba do painel
   const SURL = { ptask: VIEWS.ptask, jtask: VIEWS.jtask, prazo: VIEWS.apps, acad: VIEWS.acad, devtask: VIEWS.devtask, goal: VIEWS.goal, habit: VIEWS.habit, fin: VIEWS.fin };
@@ -689,6 +689,7 @@
   function renderMgr(r) {
     const wrap = $("cal-wrap"); if (!wrap) return;
     wrap.classList.toggle("mgr-off", !pref.mgr);
+    { const bg = $("cal-mgr-bg"), drawer = !!pref.mgr && matchMedia("(max-width: 900px)").matches; if (bg) bg.hidden = !drawer; document.documentElement.classList.toggle("cal-drawer", drawer); } // fundo escuro da gaveta (celular/tablet): toque fecha
     $("cal-mgr-t").setAttribute("aria-expanded", String(!!pref.mgr));
     if (!pref.mgr) return;
     renderMini(r || range());

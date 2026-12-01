@@ -1234,6 +1234,7 @@ ${text}`;
     const d = S.day, isToday = d === todayISO, fut = d > todayISO, n = S.days[d], t = dayTarget(d), ss = sessOn(d), plan = t.plan;
     $("d-label").textContent = (isToday ? "Hoje · " : "") + fmtDateLong(d);
     $("d-next").disabled = d >= iso(addDays(today, 7)); $("d-today").hidden = isToday; $("d-pick").value = d;
+    { const ds = $("d-short"); if (ds) { const dt = parseISO(d); ds.textContent = isToday ? "Hoje" : d === iso(addDays(today, -1)) ? "Ontem" : d === iso(addDays(today, 1)) ? "Amanhã" : `${dt.getDate()} ${MON[dt.getMonth()].slice(0, 3).toLowerCase()}${dt.getFullYear() !== today.getFullYear() ? " " + String(dt.getFullYear()).slice(2) : ""}`; } }
     const st = dayStatus(n, t), forcaS = ss.filter(s => s.forca), cMin = sum(ss.map(s => s.cardio?.min || 0));
     // KPIs
     const remain = (v, tg, unit) => { const r = tg - v; return r >= 0 ? `${n0(r)}${sm(` ${unit} restantes`)}` : `${n0(-r)}${sm(` ${unit} acima`)}`; };
