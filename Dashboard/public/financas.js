@@ -392,7 +392,7 @@
     { const mb = $("months"), sel = mb.querySelector('[aria-pressed="true"]'); if (sel && mb.scrollWidth > mb.clientWidth) mb.scrollLeft = sel.offsetLeft - mb.offsetLeft - (mb.clientWidth - sel.offsetWidth) / 2; }
     const A = aggregate(state.year);
     if (state.sub === "resumo") {
-      renderKpis(A); renderBars(A); renderFlow(A);
+      renderKpis(A); renderDaily(); renderInsights(); renderBars(A); renderFlow(A);
       renderCatCard(A, "exp"); renderCatCard(A, "inc"); renderIncExtra(A);
       renderAnnual(A); renderMatrix(A); renderGoals(); renderIssues(A);
     } else {
@@ -477,6 +477,79 @@
       h.addEventListener("mouseleave", () => { tip.hidden = true; });
       h.addEventListener("click", () => { state.month = i; render(); });
     });
+  }
+
+  // ---------- gasto por dia do mês (do Inpenso: barras diárias com a linha da média) ----------
+  const MESL = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const DOWS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"], fmtN = v => (Math.round(v * 10) / 10).toLocaleString("pt-BR");
+  function monthExp(y, m) {
+    const key = `${y}-${String(m + 1).padStart(2, "0")}`;
+    return state.rows.filter(r => r.d.startsWith(key) && r.cat !== "Renda" && r.d <= todayISO);
+  }
+  function renderDaily() {
+    const el = $("daily"); if (!el) return;
+    const y = state.year, m = state.month, days = new Date(y, m + 1, 0).getDate(), rows = monthExp(y, m);
+    const per = Array(days).fill(0); for (const r of rows) per[+r.d.slice(8, 10) - 1] += r.a;
+    const isCur = y === today.getFullYear() && m === today.getMonth(), upto = isCur ? today.getDate() : days;
+    const tot = per.reduce((a, b) => a + b, 0), avg = upto ? tot / upto : 0;
+    $("daily-title").textContent = `Gasto por dia · ${MESL[m]} de ${y}`;
+    $("daily-sub").textContent = tot ? `Média de ${fmt(avg)} por dia${isCur ? " até hoje" : ""} · ${per.filter(v => v > 0).length} dias com gasto` : "Sem despesas registradas neste mês.";
+    if (!tot) { el.innerHTML = ""; return; }
+    const W = 640, H = 240, L = 44, R = 10, T = 12, B = 24, iw = (W - L - R) / days, bw = Math.max(3, iw - 2);
+    const max = niceMax(Math.max(...per, avg)), yv = v => H - B - (v / max) * (H - B - T);
+    let g = ""; for (let k = 0; k <= 3; k++) { const v = max * k / 3, yy = yv(v); g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="1"/><text x="${L - 6}" y="${yy + 4}" text-anchor="end" class="axis">${fmt0(v)}</text>`; }
+    let bars = "";
+    per.forEach((v, i) => {
+      const x = L + iw * i + (iw - bw) / 2;
+      if (v > 0) { const top = yv(v), h = H - B - top, rr = Math.min(4, bw / 2, h); bars += `<path d="M${x},${H - B} V${top + rr} q0,-${rr} ${rr},-${rr} h${bw - 2 * rr} q${rr},0 ${rr},${rr} V${H - B}" style="fill:var(--exp)"/>`; }
+      if (i === 0 || (i + 1) % 5 === 0) bars += `<text x="${L + iw * i + iw / 2}" y="${H - 7}" text-anchor="middle" class="axis">${i + 1}</text>`;
+      bars += `<rect class="hit" data-d="${i}" x="${L + iw * i}" y="0" width="${iw}" height="${H}" style="fill:transparent"/>`;
+    });
+    const ay = yv(avg);
+    const rule = `<line x1="${L}" x2="${W - R}" y1="${ay}" y2="${ay}" stroke="var(--ink-2)" stroke-width="1.5" stroke-dasharray="4 3"/><text x="${W - R}" y="${ay - 5}" text-anchor="end" class="axis" style="fill:var(--ink-2)">média ${fmt0(avg)}</text>`;
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gasto por dia em ${MESL[m]} de ${y}; média de ${fmt(avg)} por dia">${g}<line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="var(--line-strong)"/>${bars}${rule}</svg><div class="tip" hidden></div>`;
+    const svg = el.querySelector("svg"), tip = el.querySelector(".tip");
+    svg.querySelectorAll(".hit").forEach(hh => {
+      const i = +hh.dataset.d, dt = new Date(y, m, i + 1);
+      hh.addEventListener("mouseenter", () => {
+        const its = rows.filter(r => +r.d.slice(8, 10) === i + 1).sort((a, b) => b.a - a.a);
+        tip.innerHTML = `<b>${DOWS[dt.getDay()]}, ${i + 1} de ${MESL[m]}</b><div class="row tot"><span>Total</span><span>${fmt(per[i])}</span></div>${its.slice(0, 3).map(r => `<div class="row"><span>${esc(r.name)}</span><span>${fmt(r.a)}</span></div>`).join("")}${its.length > 3 ? `<div class="row"><span>+${its.length - 3} lançamentos</span><span></span></div>` : ""}`;
+        placeTip(tip, svg, W, L + iw * i + iw / 2, yv(per[i] || 0));
+      });
+      hh.addEventListener("mouseleave", () => { tip.hidden = true; });
+    });
+  }
+  // ---------- leituras do mês (do Inpenso: insights em frases curtas) ----------
+  function renderInsights() {
+    const el = $("insights"); if (!el) return;
+    const y = state.year, m = state.month, rows = monthExp(y, m), out = [];
+    const tot = rows.reduce((a, r) => a + r.a, 0);
+    if (!tot) { el.innerHTML = `<p class="empty">As leituras aparecem quando o mês tiver despesas.</p>`; return; }
+    const MES = MESL;
+    // padrões só com gastos do dia a dia: sem os únicos grandes (mais de 30% do mês) e com volume mínimo
+    const vr = rows.filter(r => r.a <= tot * .3), vtot = vr.reduce((a, r) => a + r.a, 0), enough = vr.length >= 10;
+    const isCur = y === today.getFullYear() && m === today.getMonth(), upto = isCur ? today.getDate() : new Date(y, m + 1, 0).getDate();
+    // categoria principal
+    const byCat = {}; for (const r of rows) byCat[r.cat || "Sem categoria"] = (byCat[r.cat || "Sem categoria"] || 0) + r.a;
+    const [tc, tv] = Object.entries(byCat).sort((a, b) => b[1] - a[1])[0];
+    out.push({ i: "pie", t: `${catName(tc)} leva ${Math.round(tv / tot * 100)}% das despesas`, d: `${fmt(tv)} de ${fmt(tot)} no mês.` });
+    // ritmo vs o mesmo ponto do mês anterior
+    const pm = m === 0 ? 11 : m - 1, py = m === 0 ? y - 1 : y, prev = monthExp(py, pm).filter(r => +r.d.slice(8, 10) <= upto).reduce((a, r) => a + r.a, 0);
+    if (prev) { const dlt = (tot - prev) / prev * 100; out.push({ i: dlt > 0 ? "up" : "down", t: `${Math.abs(Math.round(dlt))}% ${dlt > 0 ? "acima" : "abaixo"} de ${MES[pm]} no mesmo ponto`, d: `${fmt(tot)} até o dia ${upto}, contra ${fmt(prev)} em ${MES[pm]}.`, k: dlt > 10 ? "warn" : dlt < -5 ? "good" : "" }); }
+    // fim de semana × dias úteis (média por dia)
+    const dayTot = {}; for (const r of vr) dayTot[r.d] = (dayTot[r.d] || 0) + r.a;
+    let we = 0, weN = 0, wd = 0, wdN = 0;
+    for (let d = 1; d <= upto; d++) { const dt = new Date(y, m, d), k = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`, v = dayTot[k] || 0; if (dt.getDay() === 0 || dt.getDay() === 6) { we += v; weN++; } else { wd += v; wdN++; } }
+    if (enough && weN && wdN && (we || wd)) { const a = we / weN, b = wd / wdN, r = b ? a / b : 0; if (b && a && Math.abs(r - 1) > .15 && r < 6 && r > 1 / 6) out.push({ i: "cal", t: r > 1 ? `No fim de semana o gasto por dia é ${fmtN(r)}× o dos dias úteis` : `Nos dias úteis o gasto por dia é ${fmtN(1 / r)}× o do fim de semana`, d: `Média de ${fmt(a)} no fim de semana e ${fmt(b)} nos dias úteis.` }); }
+    // primeira × segunda quinzena
+    if (enough && (!isCur || today.getDate() > 20)) { const h1 = vr.filter(r => +r.d.slice(8, 10) <= 15).reduce((a, r) => a + r.a, 0), h2 = vtot - h1; if (h1 && h2 && Math.abs(h1 - h2) / vtot > .2) out.push({ i: "half", t: `${h1 > h2 ? "A primeira" : "A segunda"} quinzena concentrou ${Math.round(Math.max(h1, h2) / vtot * 100)}% do gasto do dia a dia`, d: `${fmt(h1)} até o dia 15 e ${fmt(h2)} depois (sem gastos únicos grandes).` }); }
+    // dia da semana mais caro
+    const dow = Array(7).fill(0); for (const r of vr) dow[new Date(r.d + "T12:00").getDay()] += r.a;
+    const md = dow.indexOf(Math.max(...dow)); if (enough && vtot && dow[md] / vtot > .25) out.push({ i: "cal", t: `${["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"][md]} é o dia mais caro`, d: `${Math.round(dow[md] / vtot * 100)}% do gasto do dia a dia caiu nesse dia da semana.` });
+    // maior gasto único
+    const big = rows.slice().sort((a, b) => b.a - a.a)[0]; if (big && big.a / tot > .15) out.push({ i: "big", t: `Maior gasto: ${big.name}`, d: `${fmt(big.a)} em ${big.d.slice(8, 10)}/${big.d.slice(5, 7)} · ${Math.round(big.a / tot * 100)}% do mês.` });
+    const IC = { pie: '<path d="M12 3v9h9A9 9 0 1 1 12 3Z M15 3.5A9 9 0 0 1 20.5 9H15Z"/>', up: '<path d="M4 16l6-6 4 4 6-7M15 7h5v5"/>', down: '<path d="M4 8l6 6 4-4 6 7M15 17h5v-5"/>', cal: '<rect x="4" y="5.5" width="16" height="14" rx="3"/><path d="M4 10h16M9 3.5v4M15 3.5v4"/>', half: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17"/>', big: '<path d="M12 3.5v17M7 8.5c0-2 2.2-3 5-3s5 1 5 3-2.2 3-5 3.5-5 1.5-5 3.5 2.2 3 5 3 5-1 5-3"/>' };
+    el.innerHTML = out.map(x => `<div class="fin-ins${x.k ? " " + x.k : ""}"><svg viewBox="0 0 24 24" aria-hidden="true">${IC[x.i]}</svg><span><b>${esc(x.t)}</b><small>${esc(x.d)}</small></span></div>`).join("");
   }
 
   // base da projeção (quantos meses fechados entram na média): preferência deste navegador
