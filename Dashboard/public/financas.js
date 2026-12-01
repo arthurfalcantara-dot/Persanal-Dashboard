@@ -936,10 +936,10 @@
     const inc = sum(rows.filter(r => r.cat === "Renda").map(r => r.a)), exp = sum(rows.filter(r => r.cat !== "Renda").map(r => r.a));
     $("ledger-title").textContent = `Extrato · ${L.period === "month" ? MONTHS[state.month] + " " : ""}${state.year}`;
     $("ledger-sum").innerHTML = `<span><b>${rows.length}</b> lançamentos</span><span>Receitas <b style="color:var(--inc)">${fmt(inc)}</b></span><span>Despesas <b>${fmt(exp)}</b></span><span>Saldo <b style="color:${inc - exp < 0 ? "var(--bad)" : "var(--good)"}">${fmt(inc - exp)}</b></span>`;
-    if (!rows.length) { $("ledger").innerHTML = `<tbody><tr><td class="empty">${state.rows.length ? "Nenhum lançamento com esses filtros." : "Aguardando dados do Notion…"}</td></tr></tbody>`; $("ledger-more").hidden = true; return; }
-    const shown = rows.slice(0, L.limit);
+    if (!rows.length) { $("ledger").innerHTML = `<tbody><tr><td class="empty">${state.rows.length ? "Nenhum lançamento com esses filtros." : "Aguardando dados do Notion…"}</td></tr></tbody>`; $("ledger-more").hidden = true; if (window.painelGrid) window.painelGrid($("ledger"), { id: "ledger" }); return; }
+    const shown = rows; // a paginação fica com o Data Grid
     state.ledRows = [];
-    let h = `<thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Subcategoria</th><th>Pagamento</th><th>Origem</th><th class="val">Valor</th><th></th></tr></thead><tbody>`;
+    let h = `<thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Subcategoria</th><th>Pagamento</th><th>Origem</th><th class="val">Valor</th><th data-nosort></th></tr></thead><tbody>`;
     let lastDay = "";
     for (const r of shown) {
       if (L.period === "year" && r.d.slice(0, 7) !== lastDay.slice(0, 7)) { const mi = +r.d.slice(5, 7) - 1; h += `<tr class="day"><td colspan="8">${MONTHS[mi]} ${state.year}</td></tr>`; }
@@ -948,12 +948,12 @@
       const isInc = r.cat === "Renda", fut = r.d > todayISO;
       const ok = r.sub && PARENT[r.sub] === r.cat;
       const subTag = r.sub ? `<span class="tag" style="--c:${ok ? subColor(r.cat, r.sub, TAX[r.cat] || [r.sub]) : "var(--warn)"}">${esc(r.sub)}</span>` : `<span class="chip warn">sem subcategoria</span>`;
-      h += `<tr class="${fut ? "future" : ""}${r.url ? " editable" : ""}" data-k="${state.ledRows.length - 1}"><td class="d">${r.d.slice(8, 10)}/${r.d.slice(5, 7)}${fut ? " · agendado" : ""}</td><td>${esc(r.name)}</td><td>${r.cat ? `<span class="tag${CAT_KEY[r.cat] ? " has-ci" : ""}" style="--c:${catColor(r.cat)}">${CAT_KEY[r.cat] ? catMark(r.cat) : ""}${esc(catName(r.cat))}</span>` : `<span class="chip warn">sem categoria</span>`}</td><td>${subTag}</td><td class="origin">${esc(PAY[r.pay] || r.pay || "")}</td><td class="origin">${esc(r.origem)}</td><td class="val ${isInc ? "inc" : "exp"}">${isInc ? "+ " : "− "}${fmt(r.a)}</td><td>${r.url ? `<a class="open" href="${esc(r.url)}" target="_blank" rel="noopener">Notion ↗</a>` : ""}</td></tr>`;
+      h += `<tr class="${fut ? "future" : ""}${r.url ? " editable" : ""}" data-k="${state.ledRows.length - 1}"><td class="d" data-sort="${r.d.replace(/-/g, "")}">${r.d.slice(8, 10)}/${r.d.slice(5, 7)}${fut ? " · agendado" : ""}</td><td>${esc(r.name)}</td><td>${r.cat ? `<span class="tag${CAT_KEY[r.cat] ? " has-ci" : ""}" style="--c:${catColor(r.cat)}">${CAT_KEY[r.cat] ? catMark(r.cat) : ""}${esc(catName(r.cat))}</span>` : `<span class="chip warn">sem categoria</span>`}</td><td>${subTag}</td><td class="origin">${esc(PAY[r.pay] || r.pay || "")}</td><td class="origin">${esc(r.origem)}</td><td class="val ${isInc ? "inc" : "exp"}" data-sort="${isInc ? r.a : -r.a}">${isInc ? "+ " : "− "}${fmt(r.a)}</td><td>${r.url ? `<a class="open" href="${esc(r.url)}" target="_blank" rel="noopener">Notion ↗</a>` : ""}</td></tr>`;
     }
     $("ledger").innerHTML = h + "</tbody>";
     $("ledger").onclick = e => { if (e.target.closest("a")) return; const tr = e.target.closest("tr.editable"); if (tr) editRow(state.ledRows[+tr.dataset.k]); };
-    $("ledger-more").hidden = rows.length <= L.limit;
-    $("ledger-more").textContent = `Mostrar mais (${rows.length - L.limit} restantes)`;
+    $("ledger-more").hidden = true;
+    if (window.painelGrid) window.painelGrid($("ledger"), { id: "ledger", pageSize: 50, hideNarrow: [3, 4, 5, 7] });
   }
 
   // formulário de lançamento

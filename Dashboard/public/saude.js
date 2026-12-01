@@ -1033,6 +1033,7 @@ ${text}`;
       const ex = s.exercicios.filter(e => e.grupo === "Cardio").map(e => e.nome).join(", "), km = s.cardio.km, mn = s.cardio.min;
       return `<tr><td class="d">${ddmm(s.data)}/${s.data.slice(2, 4)}</td><td>${esc(s.titulo)}</td><td>${esc(ex)}</td><td class="val">${km ? n1(km) + " km" : "—"}</td><td class="val">${n0(mn)} min</td><td class="val">${km ? pace(mn / km) : "—"}</td><td class="val">${km ? n1(km / (mn / 60)) + " km/h" : "—"}</td><td class="val">${n0(kcal(s))} kcal</td></tr>`;
     }).join("")}</tbody>` : `<tbody><tr><td class="empty">Nenhum cardio registrado no Hevy ainda.</td></tr></tbody>`;
+    if (window.painelGrid) window.painelGrid($("c-table"), { id: "cardio", pageSize: 25 });
   }
 
   // ===== Plano =====
@@ -1649,6 +1650,7 @@ ${text}`;
       const dv = r.lastV - r.first;
       return `<tr data-ex="${esc(r.nm)}"${r.nm === S.ex ? ' style="font-weight:600"' : ""}><td><span class="gtag" style="--c:${gcol(r.g)};margin-right:6px">${r.g}</span>${esc(r.nm)}</td><td class="val">${r.n}</td><td class="val">${n1(r.lastV)} kg</td><td class="val" style="color:${dv > 0.05 ? "var(--good)" : dv < -0.05 ? "var(--bad)" : "var(--muted)"}">${dv > 0.05 ? "+" : ""}${n1(dv)} kg</td><td class="val">${n1(r.rec)} kg${r.isRec ? " ★" : ""}</td><td class="val">há ${daysBetween(r.lastD, todayISO)} d</td></tr>`;
     }).join("")}</tbody>` : `<tbody><tr><td class="empty">Nenhum exercício com carga nas últimas 12 semanas.</td></tr></tbody>`;
+    if (window.painelGrid) window.painelGrid($("g-lifts"), { id: "lifts", pageSize: 25 });
     $("g-lifts").querySelectorAll("tr[data-ex]").forEach(tr => { tr.onclick = () => { S.ex = tr.dataset.ex; $("t-ex").value = S.ex; renderProg(H); renderLifts(H); $("t-prog").scrollIntoView({ behavior: "smooth", block: "center" }); }; });
   }
   function renderVolHeat(H) {
@@ -1706,6 +1708,7 @@ ${text}`;
       const m = months[k], x = tr(k), [y, mm] = k.split("-").map(Number);
       return `<tr><td>${MON[mm - 1]}/${String(y).slice(2)}</td><td class="val">${m.n} / ${x.days}</td><td class="val">${n0(m.k / m.n)}</td><td class="val">${n0(m.t / m.n)}</td><td class="val">${n0(m.p / m.n)} g</td><td class="val">${pct(m.kOk / m.n)}</td><td class="val">${pct(m.pOk / m.n)}</td><td class="val">${x.tr}</td><td class="val">${x.w != null ? n1(x.w) + " kg" : "—"}</td></tr>`;
     }).join("")}</tbody>`;
+    if (window.painelGrid) window.painelGrid($("g-months"), { id: "food-months", pageSize: 25 });
   }
   function renderFoods() {
     const last = Object.keys(S.days).sort().slice(-30), foods = {};
