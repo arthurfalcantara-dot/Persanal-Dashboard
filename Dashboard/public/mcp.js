@@ -24,6 +24,8 @@ const VIEWS = {
   "130b0f6321678177be8f000c08385fdc": { ds: "130b0f63-2167-8109-a7a8-000b63cf7957", sorts: [{ property: "ETA", direction: "ascending" }] }, // Tasks · Calendar
   "1bcb0f63216781258823000cbfbe682e": { ds: "1bcb0f63-2167-813d-a574-000bdfd166f9", filter: { property: "Archive", checkbox: { equals: false } } }, // Books · Active
   "1b9b0f6321678010a561000c70275d73": { ds: "1b9b0f63-2167-801f-b5ec-000b992d92ed" },  // Personal Tasks
+  // Leitura
+  "b70731265f284ffa893e6a5b7d015888": { ds: "1d5404dc-4ab7-4ddb-923a-87417262981c" },  // Reading List · All
   // Carreira
   "6342a2d6a24b45329c8fcac4d4e3905c": { ds: "f6caa859-7834-4a73-9649-68b0c59552ce" },  // Job Application Tracker
   "378b0f6321678097816f000cd0e2767e": { ds: "1bab0f63-2167-801f-834c-000b29a34dcd" },  // Job Tasks · All

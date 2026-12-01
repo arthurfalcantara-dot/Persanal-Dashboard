@@ -70,9 +70,9 @@
         <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="7.5" width="17" height="11.5" rx="2.5"/><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5"/><path d="M3.5 12.5h17"/><path d="M11 12.5v1.5h2v-1.5"/></svg></span>
         <span class="lbl">Carreira</span><span class="lbl-s">Carreira</span>
       </button>
-      <button class="tab" data-tab="estudos" style="--c:var(--n-yellow)" data-label="Leitura &amp; estudos">
+      <button class="tab" data-tab="leitura" style="--c:var(--n-yellow)" data-label="Leitura">
         <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 7c-2-1.6-4.7-2-8-1.5v12.5c3.3-.5 6 0 8 1.5 2-1.5 4.7-2 8-1.5V5.5c-3.3-.5-6-.1-8 1.5z"/><path d="M12 7v12.5"/></svg></span>
-        <span class="lbl">Leitura &amp; estudos</span><span class="lbl-s">Estudos</span><span class="soon">em breve</span>
+        <span class="lbl">Leitura</span><span class="lbl-s">Leitura</span>
       </button>
       <button class="tab tab-config" data-tab="config" style="--c:var(--n-gray)" data-label="Configurações">
         <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M4.2 6.5l2.6 1.5M17.2 16l2.6 1.5M4.2 17.5l2.6-1.5M17.2 8l2.6-1.5"/></svg></span>
@@ -989,6 +989,12 @@
     </section>
 
 
+      <section id="view-leitura" style="display:none;flex-direction:column;gap:18px">
+        <header class="page"><div class="title-row"><h1>Leitura</h1></div><p>Artigos, vídeos, podcasts e livros, sem feed e sem algoritmo. O que você salva fica pronto para ler offline.</p>
+          <div class="status"><span id="lt-status" class="pill" tabindex="0">Carregando…</span><button class="btn" id="lt-refresh">Atualizar</button><button class="btn primary" id="lt-add">+ Salvar</button></div></header>
+        <div class="seg lt-seg" id="lt-seg" role="group" aria-label="Seções"><button data-lseg="fila" aria-pressed="true">Fila</button><button data-lseg="artigos" aria-pressed="false">Artigos</button><button data-lseg="videos" aria-pressed="false">Vídeos</button><button data-lseg="podcasts" aria-pressed="false">Podcasts</button><button data-lseg="livros" aria-pressed="false">Livros</button></div>
+        <div id="lt-body" class="lt-body"></div>
+      </section>
       <section id="view-other" class="view" style="display:none;flex-direction:column;gap:20px">
         <header class="page"><div class="title-row"><h1 id="ph-title"></h1></div><p>Esta aba entra numa próxima etapa da migração.</p></header>
       </section>

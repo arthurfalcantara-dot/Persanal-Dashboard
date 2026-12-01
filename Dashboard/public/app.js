@@ -44,13 +44,13 @@ applyIcon(); lookPaint();
 document.querySelectorAll("[data-act=out]").forEach(b => b.onclick = () => { try { Object.keys(localStorage).filter(k => k.startsWith("painel.snap")).forEach(k => localStorage.removeItem(k)); } catch {} auth.signOut(); });
 
 // ---------- navegação por abas (#hash) ----------
-const NAMES = { config: "Configurações", saude: "Saúde & corpo", financas: "Finanças", self: "Self Improvement", carreira: "Carreira", agenda: "Agenda", estudos: "Leitura & estudos" };
-const READY = { config: "view-inicio", saude: "view-saude", financas: "view-financas", self: "view-self", carreira: "view-carreira", agenda: "view-calendario" };
+const NAMES = { config: "Configurações", saude: "Saúde & corpo", financas: "Finanças", self: "Self Improvement", carreira: "Carreira", agenda: "Agenda", leitura: "Leitura" };
+const READY = { config: "view-inicio", saude: "view-saude", financas: "view-financas", self: "view-self", carreira: "view-carreira", agenda: "view-calendario", leitura: "view-leitura" };
 function route() {
   const tab = currentTab();
   document.querySelectorAll(".tab").forEach(t => { if (t.dataset.tab === tab) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current"); });
   const vid = READY[tab] || "view-other";
-  ["view-inicio", "view-saude", "view-financas", "view-self", "view-carreira", "view-calendario", "view-other"].forEach(id => { $(id).style.display = id === vid ? "flex" : "none"; });
+  ["view-inicio", "view-saude", "view-financas", "view-self", "view-carreira", "view-calendario", "view-leitura", "view-other"].forEach(id => { $(id).style.display = id === vid ? "flex" : "none"; });
   if (vid === "view-other") $("ph-title").textContent = NAMES[tab];
   document.title = NAMES[tab] + " · Painel";
   document.documentElement.classList.toggle("cal-fixed", tab === "agenda"); // Agenda: só o calendário rola
@@ -59,6 +59,7 @@ function route() {
   if (tab === "agenda") loadTab("agenda").then(() => window.dispatchEvent(new Event("painel:calendario")));
   if (tab === "carreira") loadTab("carreira").then(() => window.dispatchEvent(new Event("painel:carreira")));
   if (tab === "self") loadTab("self").then(() => window.dispatchEvent(new Event("painel:self")));
+  if (tab === "leitura") loadTab("leitura").then(() => window.dispatchEvent(new Event("painel:leitura")));
   scrollTo(0, 0);
 }
 document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => { if (currentTab() !== t.dataset.tab) location.hash = t.dataset.tab; else route(); }));
@@ -80,7 +81,7 @@ window.claude = { use: async cap => {
   if (cap === "sample") { try { return (await health()).anthropic ? sample : null; } catch { return null; } }
   return null;
 } };
-const TAB_JS = { financas: "/financas.js?v=4", self: "/self.js?v=4", carreira: "/carreira.js?v=4", agenda: "/calendario.js?v=22", saude: "/saude.js?v=9" }, tabP = {};
+const TAB_JS = { financas: "/financas.js?v=4", self: "/self.js?v=4", carreira: "/carreira.js?v=4", agenda: "/calendario.js?v=22", saude: "/saude.js?v=9", leitura: "/leitura.js?v=1" }, tabP = {};
 function loadTab(name) {
   return tabP[name] || (tabP[name] = new Promise((ok, bad) => {
     const s = document.createElement("script"); s.src = TAB_JS[name]; s.onload = ok; s.onerror = bad; document.body.appendChild(s);
@@ -124,7 +125,7 @@ try { if (localStorage.getItem("painel.treino.atual")) setTimeout(() => import("
 // O que cada aba faz ao atualizar. Devolve uma promessa: o indicador gira até ela terminar.
 // o hash pode trazer parâmetros depois de "&" (ex.: volta do Google em #agenda&g=…)
 const HOME = "agenda"; // o app abre na Agenda
-function currentTab() { let t = (location.hash || "").slice(1).split("&")[0]; if (t === "inicio") t = HOME; return NAMES[t] ? t : HOME; }
+function currentTab() { let t = (location.hash || "").slice(1).split("&")[0]; if (t === "inicio") t = HOME; if (t === "estudos") t = "leitura"; return NAMES[t] ? t : HOME; }
 async function refreshTab() {
   navigator.serviceWorker?.getRegistration?.().then(r => r && r.update()).catch(() => {});
   const tab = currentTab();
