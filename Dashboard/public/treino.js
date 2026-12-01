@@ -91,6 +91,60 @@ function prsOf(s) {
   return n;
 }
 
+// ---------------- progressão (adaptada do ProgressionService do UpLift/strength-training) ----------------
+// Melhor série (maior peso) das últimas 4 sessões do exercício no mesmo modo. Se as 2 mais recentes chegaram às reps
+// da média, a meta sobe o peso; senão mantém o peso e pede +1 repetição. Resistência sobe o peso a partir de 15 reps.
+const MODOS = { forca: "Força", resist: "Resistência" };
+const modoDe = s => s.modoTreino === "resist" ? "resist" : "forca";
+const snapKg = v => v < 20 ? Math.round(v) : Math.round(v / 2.5) * 2.5;
+function suggestion(nome, modo) {
+  const best = exHist(nome).filter(({ s }) => modoDe(s) === modo).map(({ e }) => e.series.filter(x => x.tipo !== "warmup" && (+x.reps || 0) > 0).sort((a, b) => (+b.kg || 0) - (+a.kg || 0) || (+b.reps || 0) - (+a.reps || 0))[0]).filter(Boolean);
+  if (!best.length) return null;
+  if (best.length < 2) return { kg: +best[0].kg || 0, reps: +best[0].reps || 0, why: "repita a última sessão" };
+  const win = best.slice(0, 4), avgKg = win.reduce((a, x) => a + (+x.kg || 0), 0) / win.length, avgR = Math.round(win.reduce((a, x) => a + (+x.reps || 0), 0) / win.length);
+  const recent = best.slice(0, 2), inc = avgKg < 20 ? 1 : 2.5;
+  const ok = modo === "resist" ? recent.every(x => (+x.reps || 0) >= 15) : avgR >= 20 || recent.every(x => (+x.reps || 0) >= avgR);
+  if (!avgKg) return { kg: 0, reps: avgR + 1, why: "+1 repetição" };
+  return ok ? { kg: snapKg(avgKg + inc), reps: modo === "resist" ? 12 : avgR, why: "consistente: suba o peso" } : { kg: snapKg(avgKg), reps: avgR + 1, why: "mesmo peso, +1 repetição" };
+}
+// escores do painel de progresso (como os cartões do UpLift): força = soma do melhor 1RM estimado de cada exercício
+function strengthScore(until) {
+  const best = {};
+  for (const s of sessions()) { if (until && (s.data || "") > until) continue; for (const e of s.exercicios) { if (e.grupo === "Cardio") continue; for (const x of e.series) { if (x.tipo === "warmup") continue; const v = e1rm(+x.kg || 0, +x.reps || 0); if (v > (best[e.nome] || 0)) best[e.nome] = v; } } }
+  return { total: Object.values(best).reduce((a, b) => a + b, 0), best };
+}
+const volBetween = (a, b) => sessions().filter(s => s.data > a && s.data <= b).reduce((t, s) => t + sessStats(s).vol, 0);
+// força relativa: só os três levantamentos com barra (sem máquina, smith, halter, leg press, variações romenas/inclinadas)
+const LIFT_RX = { agach: /^(agachamento( livre| com barra)?|(barbell )?(back )?squat)$/i, supino: /^(supino( reto)?( com barra)?|(barbell )?bench press)$/i, terra: /^(levantamento terra|terra|(barbell )?deadlift)$/i };
+function liftBest(rx) { let best = 0; for (const s of sessions()) for (const e of s.exercicios) { if (!rx.test(String(e.nome).trim()) && !rx.test(String(enName(e.nome)).trim())) continue; for (const x of e.series) { const r = +x.reps || 0; if (x.tipo === "warmup" || !r || r > 12) continue; best = Math.max(best, e1rm(+x.kg || 0, r)); } } return best; }
+function progressHtml() {
+  if (!sessions().length) return "";
+  const today = iso(new Date()), d = n => { const x = new Date(); x.setDate(x.getDate() - n); return iso(x); };
+  const month = today.slice(0, 7), prs = sessions().filter(s => (s.data || "").startsWith(month)).reduce((n, s) => n + prsOf(s), 0);
+  const sc = strengthScore(), past = strengthScore(d(30)).total, dsc = past ? sc.total - past : null;
+  const v30 = volBetween(d(30), today), v60 = volBetween(d(60), d(30)), dv = v60 ? Math.round((v30 - v60) / v60 * 100) : null;
+  const peso = +((S().cfg || {}).perfil || {}).peso || 0;
+  const L3 = { agach: liftBest(LIFT_RX.agach), supino: liftBest(LIFT_RX.supino), terra: liftBest(LIFT_RX.terra) };
+  const have = Object.entries(L3).filter(([, v]) => v), rel = peso && have.length ? have.reduce((t, [, v]) => t + v, 0) / peso : null;
+  let relV = rel, relSub = rel ? have.map(([k, v]) => `${{ agach: "agach.", supino: "supino", terra: "terra" }[k]} ${fmtN(v / peso)}×`).join(" · ") : peso ? "" : "informe o peso no Plano";
+  // sem os levantamentos com barra: mostra o exercício mais forte (1RM ÷ peso corporal)
+  if (!rel && peso) { const top = Object.entries(sc.best).sort((a, b) => b[1] - a[1])[0]; if (top) { relV = top[1] / peso; relSub = `${enName(top[0])} (1RM ÷ peso)`; } }
+  const card = (l, v, sub, cls = "") => `<div class="tr-pc ${cls}"><span>${l}</span><b>${v}</b><small>${sub}</small></div>`;
+  return `<section class="tr-progress"><div class="tr-h"><h3 class="sec">Progresso</h3><button class="linkbtn" data-act="hall">Recordes</button></div><div class="tr-pcs">
+    ${card("Recordes no mês", prs, prs ? "séries acima do seu melhor" : "nenhum ainda")}
+    ${card("Escore de força", Math.round(sc.total).toLocaleString("pt-BR"), dsc == null ? "soma dos melhores 1RM" : Math.abs(dsc) < 1 ? "estável em 30 dias" : `${dsc > 0 ? "▲" : "▼"} ${Math.abs(Math.round(dsc)).toLocaleString("pt-BR")} em 30 dias`, dsc == null || Math.abs(dsc) < 1 ? "" : dsc > 0 ? "up" : "down")}
+    ${card("Volume · 30 dias", `${Math.round(v30 / 1000 * 10) / 10} t`, dv == null ? "sem base anterior" : `${dv >= 0 ? "▲" : "▼"} ${Math.abs(dv)}% vs 30 dias antes`, dv == null ? "" : dv >= 0 ? "up" : "down")}
+    ${card("Força relativa", relV ? `${fmtN(relV)}×` : "—", relSub || "sem séries com carga")}
+  </div></section>`;
+}
+function openHall() {
+  const sc = strengthScore().best, rows = Object.entries(sc).sort((a, b) => b[1] - a[1]).slice(0, 40);
+  const when = nome => { let w = null, wv = 0; for (const { s, e } of exHist(nome)) for (const x of e.series) { if (x.tipo === "warmup") continue; const v = e1rm(+x.kg || 0, +x.reps || 0); if (v > wv) { wv = v; w = { s, x }; } } return w; };
+  sheet(`<div class="tr-sh-h"><button class="iconbtn" data-act="close" aria-label="Voltar">‹</button><h3>Recordes</h3><span></span></div>
+    <p class="hint" style="margin:0 4px 10px">Melhor 1RM estimado (Epley) de cada exercício, com a série e a data em que saiu.</p>
+    <ul class="ios-list tr-hall">${rows.map(([n, v], i) => { const w = when(n); return `<li><button data-act="ex" data-nome="${esc(n)}"><span class="tr-rank">${i + 1}</span><span class="tr-hn"><b>${esc(enName(n))}</b><small>${w ? `${kg(+w.x.kg || 0)} × ${w.x.reps} · ${rel(w.s.data)}` : ""}</small></span><b>${kg(v)}</b></button></li>`; }).join("") || `<li><span>Sem séries com carga ainda.</span></li>`}</ul>`);
+}
+
 // ---------------- tela principal ----------------
 function render() {
   const root = $("treino-root"); if (!root) return;
@@ -108,6 +162,7 @@ function homeHtml(live) {
         : `<button class="btn primary big" data-act="start-empty"><i class="ic" data-i="plus"></i>Começar treino vazio</button>`}
     </section>
     ${planHtml(live)}
+    ${progressHtml()}
     <div class="tr-h"><h3 class="sec">Rotinas</h3><button class="gbtn small" data-act="new-routine">Nova rotina</button></div>
     ${rs.length ? rs.map(r => `<section class="card tr-rout">
         <div class="tr-rout-h"><b>${esc(r.data.nome)}</b><button class="iconbtn" data-act="routine-menu" data-id="${esc(r.id)}" aria-label="Opções">⋯</button></div>
@@ -356,7 +411,7 @@ function startLive(fromRoutine) {
   saveLive(); openLive();
 }
 function editSession(s) {
-  T.live = { modo: "edit", id: s.id, titulo: s.titulo || "Treino", inicio: new Date(s.inicio || s.data + "T12:00").getTime(), fimOrig: s.fim, duracaoMin: s.duracaoMin, descricao: s.descricao || "",
+  T.live = { modo: "edit", id: s.id, modoTreino: s.modoTreino || "forca", titulo: s.titulo || "Treino", inicio: new Date(s.inicio || s.data + "T12:00").getTime(), fimOrig: s.fim, duracaoMin: s.duracaoMin, descricao: s.descricao || "",
     exercicios: s.exercicios.map(e => ({ nome: e.nome, grupo: e.grupo, hevy: e.hevy || null, nota: e.nota || "", descanso: 90, series: e.series.map(x => Object.assign(blankSet(null), { tipo: x.tipo || "normal", kg: x.kg ?? "", reps: x.reps ?? "", rpe: x.rpe ?? "", seg: x.seg ? Math.round(x.seg / 60) : "", km: x.km ?? "", feito: true })) })) };
   openLive();
 }
@@ -393,7 +448,7 @@ function renderLive() {
     </div>
     <div class="tr-live-body">
       ${modo === "rotina" ? `<input class="tr-title-in" id="tr-title" value="${esc(L.titulo)}" placeholder="Nome da rotina">`
-        : `<div class="tr-stats live"><span><small>Duração</small><b id="tr-dur">${modo === "live" ? dur((Date.now() - L.inicio) / 1000) : (L.duracaoMin ? L.duracaoMin + " min" : "—")}</b></span><span><small>Volume</small><b>${kg(st.vol)}</b></span><span><small>Séries</small><b>${st.ser}</b></span></div>`}
+        : `${modo === "live" ? `<div class="seg tr-mode" role="group" aria-label="Modo do treino">${Object.entries(MODOS).map(([k, l]) => `<button data-act="mode" data-m="${k}" aria-pressed="${(L.modoTreino || "forca") === k}">${k === "forca" ? "⚡ " : "🔥 "}${l}</button>`).join("")}</div>` : ""}<div class="tr-stats live"><span><small>Duração</small><b id="tr-dur">${modo === "live" ? dur((Date.now() - L.inicio) / 1000) : (L.duracaoMin ? L.duracaoMin + " min" : "—")}</b></span><span><small>Volume</small><b>${kg(st.vol)}</b></span><span><small>Séries</small><b>${st.ser}</b></span></div>`}
       ${modo === "edit" ? `<input class="tr-title-in" id="tr-title" value="${esc(L.titulo)}">` : ""}
       ${L.exercicios.map((e, i) => exBlock(e, i, modo)).join("") || `<div class="tr-emptylive"><p><b>Comece adicionando um exercício</b></p><p class="hint">Toque em Adicionar exercício.</p></div>`}
       <button class="btn primary big" data-act="add-ex"><i class="ic" data-i="plus"></i>Adicionar exercício</button>
@@ -404,6 +459,7 @@ function renderLive() {
 }
 function exBlock(e, i, modo) {
   const cardio = e.grupo === "Cardio", rec = modo === "live" ? records(e.nome) : null;
+  const sug = modo === "live" && !cardio ? suggestion(e.nome, (T.live && T.live.modoTreino) || "forca") : null;
   let n = 0;
   const rows = e.series.map((x, j) => {
     const lab = x.tipo === "normal" ? String(++n) : TIPOS[x.tipo];
@@ -425,6 +481,7 @@ function exBlock(e, i, modo) {
   return `<section class="tr-ex" data-i="${i}">
     <div class="tr-ex-h"><button class="tr-exname" data-act="ex" data-nome="${esc(e.nome)}">${thumb((libQuiet(e.nome) || {}).id, e.nome)}<span>${esc(enName(e.nome))}</span></button><button class="iconbtn" data-act="ex-menu" data-i="${i}" aria-label="Opções do exercício">⋮</button></div>
     <div class="tr-pills">${modo !== "edit" ? `<button class="tr-pill" data-act="ex-rest" data-i="${i}"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/></svg>Descanso: ${e.descanso ? (e.descanso >= 60 ? `${Math.floor(e.descanso / 60)}min${e.descanso % 60 ? " " + (e.descanso % 60) + "s" : ""}` : e.descanso + "s") : "desligado"}</button>` : ""}<button class="tr-pill" data-act="ex-note" data-i="${i}"><svg viewBox="0 0 24 24"><path d="M5 4h10l4 4v12H5z"/><path d="M9 13h6M12 10v6"/></svg>${e.nota ? esc(e.nota.slice(0, 24)) : "Nota"}</button></div>
+    ${sug ? `<div class="tr-goal"><span><small>Meta de hoje</small><b>${sug.kg ? kg(sug.kg) + " × " : ""}${sug.reps} reps</b><em>${esc(sug.why)}</em></span><button class="gbtn small" data-act="sug-apply" data-i="${i}" data-kg="${sug.kg}" data-reps="${sug.reps}">Aplicar</button></div>` : ""}
     <div class="tr-set tr-set-h"><span>Série</span><span>Anterior</span>${cardio ? `<span>Min</span><span>${{ natacao: "Metros", tempo: "", esteira: "Km", distancia: "Km" }[cardioKind(e.nome)]}</span>` : "<span>Kg</span><span>Reps</span>"}<span>${cardio && cardioKind(e.nome) === "esteira" ? "Incl %" : modo === "rotina" ? "" : "RPE"}</span>${modo !== "rotina" ? "<span>✓</span>" : ""}</div>
     ${rows}
     <button class="gbtn tr-addset" data-act="set-add" data-i="${i}">+ Adicionar série</button>
@@ -543,7 +600,7 @@ function toDoc(L, fimMs) {
     return { grupo: e.grupo, hevy: e.hevy || e.nome, nome: e.nome, nota: e.nota || "", series: ss };
   }).filter(e => e.series.length);
   const durMin = fimMs ? Math.round((fimMs - L.inicio) / 60000) : (L.duracaoMin || null);
-  const doc = { titulo: L.titulo || "Treino", data, inicio: `${data}T${hora}`, fim: fimMs ? new Date(fimMs).toISOString() : (L.fimOrig || null), duracaoMin: durMin, descricao: L.descricao || "", origem: "app", link: null, exercicios, series, volumeKg: Math.round(vol), forca };
+  const doc = { modoTreino: L.modoTreino || "forca", titulo: L.titulo || "Treino", data, inicio: `${data}T${hora}`, fim: fimMs ? new Date(fimMs).toISOString() : (L.fimOrig || null), duracaoMin: durMin, descricao: L.descricao || "", origem: "app", link: null, exercicios, series, volumeKg: Math.round(vol), forca };
   if (km || seg) { doc.cardio = { km: Math.round(km * 100) / 100, min: Math.round(seg / 60), tipo: ctipo }; if (inclT) doc.cardio.incl = Math.round(inclS / inclT * 10) / 10; }
   return { id: L.id || data.replace(/-/g, "") + "T" + hora.replace(":", ""), doc };
 }
@@ -627,6 +684,12 @@ function onClick(e) {
     }); break; }
     case "edit-session": { const s = sessions().find(x => x.id === b.dataset.id); closeSheet(); editSession(s); break; }
     case "ex": openEx(b.dataset.nome); break;
+    case "hall": openHall(); break;
+    case "mode": if (L) { L.modoTreino = b.dataset.m; saveLive(); renderLive(); } break;
+    case "sug-apply": { const e = L && L.exercicios[+b.dataset.i]; if (!e) break; let n = 0;
+      for (const x of e.series) { if (x.feito || x.tipo === "warmup") continue; if (x.kg === "" || x.kg == null) x.kg = String(b.dataset.kg).replace(".", ","); if (x.reps === "" || x.reps == null) x.reps = b.dataset.reps; n++; }
+      if (!n) e.series.push(Object.assign(blankSet(null), { kg: String(b.dataset.kg).replace(".", ","), reps: b.dataset.reps }));
+      saveLive(); renderLive(); toast("Meta aplicada às séries"); break; }
     case "extab": T.exTab = b.dataset.t; renderEx(); break;
     case "metric": T.exMetric = b.dataset.m; renderEx(); break;
     case "close": closeSheet(); break;

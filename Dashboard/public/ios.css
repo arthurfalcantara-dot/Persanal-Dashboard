@@ -1270,3 +1270,21 @@ html.lt-reading { overflow: hidden; }
   #view-leitura .status { flex-wrap: wrap; }
 }
 html.lt-playing .page-pad-bottom, html.lt-playing #view-leitura { padding-bottom: 76px; }
+
+/* ===== Treino: progresso, meta da próxima série, modo, recordes ===== */
+.tr-progress { display: grid; gap: 8px; }
+.tr-pcs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.tr-pc { display: grid; gap: 2px; padding: 12px 14px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
+.tr-pc span { font-size: 12px; color: var(--muted); font-weight: 600; }
+.tr-pc b { font: 700 24px var(--display); font-variant-numeric: tabular-nums; }
+.tr-pc small { font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-pc.up small { color: var(--good); } .tr-pc.down small { color: var(--bad); }
+@media (max-width: 760px) { .tr-pcs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tr-goal { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 0 8px; padding: 8px 10px 8px 12px; border-radius: 14px; background: color-mix(in srgb, var(--tint) 9%, transparent); }
+.tr-goal span { display: grid; gap: 1px; } .tr-goal small { font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--tint); }
+.tr-goal b { font-size: 15px; font-variant-numeric: tabular-nums; } .tr-goal em { font-style: normal; font-size: 12px; color: var(--ink-2); }
+.tr-mode { margin: 0 0 10px; } .tr-mode button { flex: 1; }
+.tr-hall li > button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; cursor: pointer; }
+.tr-rank { font: 700 14px var(--display); color: var(--muted); text-align: center; }
+.tr-hall li:nth-child(-n+3) .tr-rank { color: #ff9f0a; }
+.tr-hn { display: grid; min-width: 0; } .tr-hn b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tr-hn small { font-size: 12px; color: var(--muted); }
