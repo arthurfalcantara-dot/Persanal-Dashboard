@@ -260,7 +260,7 @@
     const w = dt ? { allDay: false, start: a, end: b && b > a ? b : new Date(a.getTime() + 3600000) } : { allDay: true, start: null, end: null, endDay: d.e && d.e.slice(0, 10) > day ? d.e.slice(0, 10) : null };
     return Object.assign({ key: "pnl:" + id, id, url: "", src: "pnl", pnl: true, title: clean(d.title) || "(sem título)", done: !!d.done, day, prop: "Data", row: {}, raw: { s: d.s, e: d.e || null, dt }, meta: clean(d.notas || "") }, w);
   }
-  const pnlDate = (day, t1, t2) => t1 ? { s: localIso(day, t1), e: t2 && t2 > t1 ? localIso(day, t2) : null, dt: true } : { s: day, e: null, dt: false };
+  const pnlDate = (day, t1, t2, end) => t1 ? { s: localIso(day, t1), e: t2 && t2 > t1 ? localIso(day, t2) : null, dt: true } : { s: day, e: end && end > day ? end : null, dt: false };
   // as mesmas "propriedades" que o painel manda ao Notion (título, Done, date:…) viram campos do documento
   function pnlPatch(props) {
     const o = {};
@@ -376,8 +376,8 @@
   function gStatus(t, k, tip) { const el = $("cal-gstatus"); if (!el) return; el.hidden = false; el.textContent = t; el.className = "pill" + (k ? " " + k : ""); el.title = tip || ""; if (tip && k === "err") toast(tip); }
   const locStr = d => `${iso(d)}T${hm(d)}:00`;
   // entrada do update_event/create_event: horário local sem fuso (o conector usa o fuso da conta)
-  function gTimes(e, day, t1, t2) {
-    if (!t1) return { allDay: true, startTime: `${day}T00:00:00`, endTime: `${shift(e && e.endDay && e.allDay ? shift(day, Math.round((parseISO(e.endDay) - parseISO(e.day)) / 864e5)) : day, 1)}T00:00:00` };
+  function gTimes(e, day, t1, t2, end) {
+    if (!t1) { const last = end !== undefined ? (end && end > day ? end : day) : e && e.endDay && e.allDay ? shift(day, Math.round((parseISO(e.endDay) - parseISO(e.day)) / 864e5)) : day; return { allDay: true, startTime: `${day}T00:00:00`, endTime: `${shift(last, 1)}T00:00:00` }; }
     const a = new Date(`${day}T${t1}:00`), dur = e && !e.allDay && e.start && e.end ? e.end - e.start : 3600000;
     const b = t2 && t2 > t1 && t2 !== "23:59" ? new Date(`${day}T${t2}:00`) : new Date(a.getTime() + dur); // 23:59 = fim cortado pela grade
     const o = { startTime: locStr(a), endTime: locStr(b) };
@@ -953,7 +953,7 @@
         ${dueOf(e) ? `<p class="cal-due">⚑ Entrega: <b>${esc(dueOf(e).label)}</b>${dueOf(e).from ? ` · ${esc(dueOf(e).from)}` : ""}</p>` : ""}
         ${calSel}
         ${(!e.gcal && !e.ro && e.id && DS[e.src]) || canMove ? `<div class="cal-props" id="cf-props"${DS[e.src] ? "" : " hidden"}></div>` : ""}
-        ${editable ? `<div class="cal-fr"><label class="field">Dia<input id="cf-day" type="date" value="${e.day}"${dueOf(e) ? ` max="${dueOf(e).day}"` : ""}></label>${s.time ? `<label class="field">Início<input id="cf-t1" type="time" value="${st}"></label><label class="field">Fim<input id="cf-t2" type="time" value="${en}"></label>` : ""}</div>${s.time ? `<p class="c-mini">Sem horário, fica como dia inteiro.</p>` : ""}` : `<p class="cal-sh-d">${e.day.slice(8, 10)}/${e.day.slice(5, 7)}/${e.day.slice(0, 4)}</p>`}
+        ${editable ? (s.time ? whenFields("cf", e.day, st, en, !!e.allDay, e.endDay || e.day, dueOf(e) ? dueOf(e).day : "") : `<div class="cal-fr"><label class="field">Dia<input id="cf-day" type="date" value="${e.day}"${dueOf(e) ? ` max="${dueOf(e).day}"` : ""}></label></div>`) : `<p class="cal-sh-d">${e.day.slice(8, 10)}/${e.day.slice(5, 7)}/${e.day.slice(0, 4)}</p>`}
         ${s.done ? `<label class="c-check-row"><input type="checkbox" id="cf-done"${e.done ? " checked" : ""}> Concluída</label>` : ""}
         ${e.gcal ? `<label class="cal-color">Cor desta agenda no painel <input type="color" id="cf-color" data-cal="${esc(e.cal)}" value="${esc(/^#/.test(s.c) ? s.c : "#039be5")}"></label>` : ""}
         <div class="c-actions">${editable || s.done || titleEdit || canMove || DS[e.src] ? `<button class="btn primary" type="submit">Salvar</button>` : ""}${e.url ? `<a class="c-link" href="${esc(e.url)}" target="_blank" rel="noopener">Abrir no ${e.gcal ? "Google Calendar" : "Notion"} ↗</a>` : ""}${canDel ? `<button type="button" class="btn ghost c-danger" data-del-ev="${esc(e.key)}">Excluir</button>` : ""}${(e.src === "workout" || e.src === "run") && !e.done && e.day <= iso(new Date()) && window.painelOpenReg ? `<button type="button" class="btn" data-reg-tr="${e.day}" data-reg-k="${e.src === "run" || /cardio|esteira|corrid|run\b|bike|bicic|el[ií]ptic|caminhad|futebol|soccer|remo|nata|escada|stair/i.test(e.title) ? "cardio" : "hevy"}">Registrar treino</button>` : ""}${s.tab ? `<button type="button" class="btn ghost" data-gotab="${s.tab}">Ver na aba ${esc({ self: "Self Improvement", carreira: "Carreira", saude: "Saúde", financas: "Finanças" }[s.tab])}</button>` : ""}</div>
@@ -973,6 +973,28 @@
     return `<optgroup label="Painel">${o("pnl")}</optgroup>${gw.length ? `<optgroup label="Google Calendar">${gw.map(c => o(gKey(c.id))).join("")}</optgroup>` : ""}<optgroup label="Notion">${nk.map(o).join("")}</optgroup>`;
   }
   // último calendário escolhido (se ainda existir e aceitar escrita)
+  // linha de data com a chave "Dia inteiro": sem horário e com a data final (vários dias); com horário, Início/Fim
+  function whenFields(pfx, day, t1, t2, allDay, end, max) {
+    return `<div class="cal-when" data-pfx="${pfx}">
+      <label class="cal-sw"><span>Dia inteiro</span><input type="checkbox" role="switch" id="${pfx}-allday"${allDay ? " checked" : ""}></label>
+      <div class="cal-fr"><label class="field">${allDay ? "Início" : "Dia"}<input id="${pfx}-day" type="date" value="${day || ""}"${max ? ` max="${max}"` : ""}></label>
+        <label class="field cal-endw"${allDay ? "" : " hidden"}>Término<input id="${pfx}-end" type="date" value="${end || day || ""}" min="${day || ""}"></label>
+        <label class="field cal-tw"${allDay ? " hidden" : ""}>Início<input id="${pfx}-t1" type="time" value="${allDay ? "" : t1 || ""}"></label>
+        <label class="field cal-tw"${allDay ? " hidden" : ""}>Fim<input id="${pfx}-t2" type="time" value="${allDay ? "" : t2 || ""}"></label></div></div>`;
+  }
+  function syncWhen(pfx) {
+    const on = $(pfx + "-allday")?.checked, box = $(pfx + "-allday")?.closest(".cal-when"); if (!box) return;
+    box.querySelectorAll(".cal-tw").forEach(el => { el.hidden = on; });
+    box.querySelector(".cal-endw").hidden = !on;
+    box.querySelector(`#${pfx}-day`).parentNode.firstChild.textContent = on ? "Início" : "Dia";
+    const d = $(pfx + "-day").value, en = $(pfx + "-end"); en.min = d; if (!en.value || en.value < d) en.value = d;
+    if (!on && !$(pfx + "-t1").value) { $(pfx + "-t1").value = "09:00"; $(pfx + "-t2").value = "10:00"; }
+  }
+  // lê a linha de data: { day, t1, t2, end } (dia inteiro: sem horas; com horas: sem `end`)
+  function readWhen(pfx) {
+    const day = $(pfx + "-day")?.value || "", on = !!$(pfx + "-allday")?.checked;
+    return on ? { day, t1: "", t2: "", end: $(pfx + "-end")?.value || day } : { day, t1: $(pfx + "-t1")?.value || "", t2: $(pfx + "-t2")?.value || "", end: null };
+  }
   const lastDest = () => { const k = pref.lastDest; return k && SRC[k] && !SRC[k].ro && (k === "pnl" || MOVE_TO.includes(k) || SRC[k].g) ? k : "ptask"; };
   function openNew(day, t1, t2) {
     const apps = S.apps.slice().sort((a, b) => a.name.localeCompare(b.name)), sel = lastDest();
@@ -981,7 +1003,7 @@
         <label class="field wide">Título<input id="cn-title" required placeholder="Ex.: Pagar aluguel"></label>
         <div class="cal-fr"><label class="field">Calendário<span class="cal-dest"><i id="cn-dot" style="background:${SRC[sel].c}"></i><select id="cn-dest">${destOpts(sel)}</select></span></label><label class="field" id="cn-app-w" hidden>Candidatura<select id="cn-app"><option value="">—</option>${apps.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label></div>
         <div class="cal-props" id="cn-props"></div>
-        <div class="cal-fr"><label class="field">Dia<input id="cn-day" type="date" value="${day}"></label><label class="field">Início<input id="cn-t1" type="time" value="${t1 || ""}"></label><label class="field">Fim<input id="cn-t2" type="time" value="${t2 || ""}"></label></div>
+        ${whenFields("cn", day, t1, t2, !t1, day)}
         <div class="c-actions"><button class="btn primary" type="submit">Criar</button></div>
         <p class="c-msg" id="cn-msg" hidden></p>
       </form>`);
@@ -1000,16 +1022,21 @@
     await call(T_UPDATE, { page_id: id, command: "update_properties", properties: props }, { cache: false });
     try { await S.mcp.invalidate(NOTION, T_QUERY); } catch {}
   }
-  function dateProps(e, day, t1, t2) {
+  // `end`: último dia de um item de dia inteiro com vários dias (sem `end`, ao mover, mantém a duração que já tinha)
+  function dateProps(e, day, t1, t2, end) {
     const P = e.prop || SRC[e.src].prop, p = {};
     if (!day) { p[`date:${P}:start`] = null; return p; }
     if (t1 && SRC[e.src].time) { p[`date:${P}:start`] = localIso(day, t1); p[`date:${P}:end`] = t2 && t2 > t1 ? localIso(day, t2) : null; p[`date:${P}:is_datetime`] = 1; }
-    else { p[`date:${P}:start`] = day; p[`date:${P}:is_datetime`] = 0; if (e.raw && e.raw.e) p[`date:${P}:end`] = null; }
+    else {
+      if (end === undefined && e.allDay && e.endDay && e.day) end = shift(day, Math.round((parseISO(e.endDay) - parseISO(e.day)) / 864e5));
+      p[`date:${P}:start`] = day; p[`date:${P}:is_datetime`] = 0;
+      if (end && end > day) p[`date:${P}:end`] = end; else if (e.raw && e.raw.e) p[`date:${P}:end`] = null;
+    }
     return p;
   }
-  function applyLocal(e, day, t1, t2, dur) {
+  function applyLocal(e, day, t1, t2, dur, end) {
     if (t1 && SRC[e.src].time) { const a = new Date(`${day}T${t1}:00`); const b = t2 && t2 > t1 ? new Date(`${day}T${t2}:00`) : new Date(a.getTime() + (dur || 3600000)); Object.assign(e, { day, allDay: false, start: a, end: b, raw: { s: a.toISOString(), e: t2 ? b.toISOString() : null, dt: true } }); }
-    else Object.assign(e, { day, allDay: true, start: null, end: null, raw: { s: day, e: null, dt: false } });
+    else Object.assign(e, { day, allDay: true, start: null, end: null, endDay: end && end > day ? end : null, raw: { s: day, e: end && end > day ? end : null, dt: false } });
   }
   // ---------- prazo de entrega ("Due Date") ----------
   // Bases com uma data de execução (Date/ETA) e outra de entrega (Due Date): a tarefa não pode ser agendada depois da
@@ -1069,12 +1096,12 @@
   }
   function refreshSheetHabits(day) { if (!$("cal-sheet").hidden && $("cal-sheet-box").querySelector(".cal-habs.col")) openHabDay(day); }
   // trocar de calendário: cria no destino (título, dia, horário, status) e apaga o original; Ctrl+Z volta tudo
-  async function moveCal(e, dest, title, day, t1, t2, done, btn, extra) {
+  async function moveCal(e, dest, title, day, t1, t2, done, btn, extra, end) {
     if (!S.mcp && !(dest === "pnl" && e.pnl)) { msg("cf-msg", errCopy({ code: "no_mcp" })); return; }
     if ((dest.startsWith("g:") || dest === "pnl") && !day) { msg("cf-msg", "Um evento do Google ou do painel precisa de um dia."); return; }
     btn.disabled = true;
     let ne;
-    try { ne = await createIn(dest, title, day, t1, t2, done, extra); }
+    try { ne = await createIn(dest, title, day, t1, t2, done, extra, end); }
     catch (err) { msg("cf-msg", err && err.g ? gErrCopy(err) : errCopy(err)); btn.disabled = false; return; }
     try { await removeEv(e); }
     catch (err) { closeSheet(); render(); toast("Criado em " + SRC[dest].l + ", mas não consegui apagar o original. " + (err && err.g ? gErrCopy(err) : errCopy(err))); return; }
@@ -1087,18 +1114,21 @@
     const title = $("cf-title") ? $("cf-title").value.trim() : null;
     const dest = $("cf-cal") ? $("cf-cal").value : e.src;
     if (dest !== e.src) {
-      const day = $("cf-day") ? $("cf-day").value : e.day, t1 = $("cf-day") ? ($("cf-t1")?.value || "") : (tOf(e) || ""), t2 = $("cf-day") ? ($("cf-t2")?.value || "") : (t2Of(e) || "");
+      const w = $("cf-allday") ? readWhen("cf") : $("cf-day") ? { day: $("cf-day").value, t1: "", t2: "", end: null } : { day: e.day, t1: tOf(e) || "", t2: t2Of(e) || "", end: e.allDay ? e.endDay || e.day : null };
+      if (w.end && w.end < w.day) { msg("cf-msg", "O término não pode ser antes do início."); return; }
       const extra = DS[dest] && $("cf-props") && $("cf-props").dataset.dest === dest ? readProps("cf", false).out : {};
-      return moveCal(e, dest, title || e.title, day, t1, t2, $("cf-done") ? $("cf-done").checked : e.done, btn, extra);
+      return moveCal(e, dest, title || e.title, w.day, w.t1, w.t2, $("cf-done") ? $("cf-done").checked : e.done, btn, extra, w.end);
     }
     const old = { title: e.title, day: e.day, allDay: e.allDay, start: e.start, end: e.end, endDay: e.endDay, raw: e.raw, done: e.done }, o1 = tOf(e), o2 = t2Of(e), snap = Object.assign({}, e);
     if (title && title !== e.title) props[titleProp(e)] = title;
-    let day = e.day, t1 = null, t2 = null, dateChanged = false;
+    let day = e.day, t1 = null, t2 = null, endD = null, dateChanged = false;
     if ($("cf-day")) {
-      day = $("cf-day").value; t1 = $("cf-t1")?.value || ""; t2 = $("cf-t2")?.value || "";
-      const was1 = e.allDay ? "" : hm(e.start), was2 = e.allDay || !e.end ? "" : hm(e.end);
-      dateChanged = day !== e.day || t1 !== was1 || (t1 && t2 !== was2);
-      if (dateChanged) { if ((e.gcal || e.pnl) && !day) { msg("cf-msg", "Um evento do Google ou do painel precisa de um dia."); return; } if (!okDue(e, day, t1)) { msg("cf-msg", dueMsg(e)); return; } Object.assign(props, e.gcal ? gTimes(e, day, t1, t2) : dateProps(e, day, t1, t2)); }
+      const w = $("cf-allday") ? readWhen("cf") : { day: $("cf-day").value, t1: "", t2: "", end: undefined };
+      day = w.day; t1 = w.t1; t2 = w.t2; endD = w.end;
+      if (endD && endD < day) { msg("cf-msg", "O término não pode ser antes do início."); return; }
+      const was1 = e.allDay ? "" : hm(e.start), was2 = e.allDay || !e.end ? "" : hm(e.end), wasEnd = e.allDay ? e.endDay || e.day : null;
+      dateChanged = day !== e.day || t1 !== was1 || (t1 && t2 !== was2) || (!t1 && endD !== undefined && endD !== wasEnd);
+      if (dateChanged) { if ((e.gcal || e.pnl) && !day) { msg("cf-msg", "Um evento do Google ou do painel precisa de um dia."); return; } if (!okDue(e, day, t1)) { msg("cf-msg", dueMsg(e)); return; } Object.assign(props, e.gcal ? gTimes(e, day, t1, t2, endD === undefined ? undefined : endD || day) : dateProps(e, day, t1, t2, endD === undefined ? undefined : endD || day)); }
     }
     const done = $("cf-done") ? $("cf-done").checked : e.done;
     if (s.done && done !== e.done) Object.assign(props, doneProps(e, done));
@@ -1110,7 +1140,7 @@
       const dur = !e.allDay && e.start && e.end ? e.end - e.start : null;
       if (e.gcal) await gUpdate(e, props); else await update(e.id, props);
       if (title && title !== e.title) e.title = title;
-      if (dateChanged) { if (day) { applyLocal(e, day, t1, t2, dur); e.endDay = null; } else S.ev = S.ev.filter(x => x !== e); }
+      if (dateChanged) { if (day) { const span = endD === undefined && e.allDay && e.endDay ? e.endDay : endD; applyLocal(e, day, t1, t2, dur, span || null); } else S.ev = S.ev.filter(x => x !== e); }
       e.done = done;
       const setRow = vals => { e.row = Object.assign({}, e.row, vals); for (const k in vals) if (e.src === "ptask" && k === "Priority") e.meta = clean(vals[k] || ""); };
       setRow(xp.out);
@@ -1127,22 +1157,22 @@
     finally { if (btn.isConnected) btn.disabled = false; }
   }
   // cria no destino e devolve o novo item (já na lista); Google precisa de um dia
-  async function createIn(dest, title, day, t1, t2, done, extra) {
+  async function createIn(dest, title, day, t1, t2, done, extra, end) {
     if (dest === "pnl") {
       if (!S.db) throw { code: "no_db" };
-      const d = Object.assign({ title, done: !!done, criado: new Date().toISOString() }, pnlDate(day, t1, t2));
+      const d = Object.assign({ title, done: !!done, criado: new Date().toISOString() }, pnlDate(day, t1, t2, end));
       const ref = await S.db.collection(PNL).add(d), ne = pnlEv(ref.id, d);
       if (ne && !S.pnl.some(x => x.id === ne.id)) S.pnl.push(ne);
       return ne;
     }
     if (dest.startsWith("g:")) {
       const cal = dest.slice(2);
-      return gCreate(cal, Object.assign({ calendarId: cal, summary: title }, gTimes(null, day, t1, t2)));
+      return gCreate(cal, Object.assign({ calendarId: cal, summary: title }, gTimes(null, day, t1, t2, end || null)));
     }
     const N = NDB[dest], P = N ? N.props[0] : SRC[dest].prop;
     const props = N ? Object.assign({ [N.title]: title }, N.done.k === "check" ? { [N.done.p]: done ? "__YES__" : "__NO__" } : { Status: done ? N.done.on : N.done.off })
       : dest === "devtask" ? { Name: title, Status: done ? "Done" : "Not started" } : { Name: title, Done: done ? "__YES__" : "__NO__" };
-    if (day) Object.assign(props, dateProps({ src: dest, prop: P }, day, t1, t2));
+    if (day) Object.assign(props, dateProps({ src: dest, prop: P }, day, t1, t2, end || null));
     if (extra) Object.assign(props, extra);
     const res = await call(T_CREATE, { parent: { data_source_id: DS[dest] }, pages: [{ properties: props }] }, { cache: false });
     try { await S.mcp.invalidate(NOTION, T_QUERY); } catch {}
@@ -1151,11 +1181,12 @@
     if (dest === "workout" && day && window.painelAddSetsView && !/cardio|esteira|corrid|run\b|bike|bicic|el[ií]ptic|caminhad|futebol|soccer|remo|nata|escada|stair/i.test(title)) { try { await window.painelAddSetsView(url, day); } catch {} }
     const e = { key: dest + ":" + pageId(url), id: pageId(url), url, src: dest, title, done: !!done, day, raw: null, prop: P, row: Object.assign({}, extra || {}) };
     if (dest === "ptask" && extra && extra.Priority) e.meta = extra.Priority;
-    if (day) { applyLocal(e, day, t1, t2); S.ev.push(e); }
+    if (day) { applyLocal(e, day, t1, t2, undefined, end); S.ev.push(e); }
     return e;
   }
   async function createTask(f) {
-    const title = $("cn-title").value.trim(), dest = $("cn-dest").value, day = $("cn-day").value, t1 = $("cn-t1").value, t2 = $("cn-t2").value, app = $("cn-app")?.value || "";
+    const title = $("cn-title").value.trim(), dest = $("cn-dest").value, { day, t1, t2, end } = readWhen("cn"), app = $("cn-app")?.value || "";
+    if (end && end < day) { msg("cn-msg", "O término não pode ser antes do início."); return; }
     if (!title) { msg("cn-msg", "Escreva o título."); return; }
     if (!S.mcp && dest !== "pnl") { msg("cn-msg", errCopy({ code: "no_mcp" })); return; }
     if ((dest.startsWith("g:") || dest === "pnl") && !day) { msg("cn-msg", "Escolha o dia do evento."); return; }
@@ -1166,12 +1197,12 @@
       if (dest === "jtask" && app) {
         // candidatura vinculada: mesma criação, com a relação
         const props = Object.assign({ Name: title, Done: "__NO__", "Job Application Tracker": [app] }, extra);
-        if (day) Object.assign(props, dateProps({ src: dest, prop: SRC.jtask.prop }, day, t1, t2));
+        if (day) Object.assign(props, dateProps({ src: dest, prop: SRC.jtask.prop }, day, t1, t2, end || null));
         const res = await call(T_CREATE, { parent: { data_source_id: DS.jtask }, pages: [{ properties: props }] }, { cache: false });
         try { await S.mcp.invalidate(NOTION, T_QUERY); } catch {}
         const p = payloadOf(res), url = p && Array.isArray(p.pages) && p.pages[0] ? p.pages[0].url : null;
-        if (url) { ne = { key: "jtask:" + pageId(url), id: pageId(url), url, src: "jtask", title, done: false, day, raw: null, prop: SRC.jtask.prop, row: Object.assign({}, extra, { "Job Application Tracker": JSON.stringify([app]) }) }; if (day) { applyLocal(ne, day, t1, t2); S.ev.push(ne); } }
-      } else ne = await createIn(dest, title, day, t1, t2, false, extra);
+        if (url) { ne = { key: "jtask:" + pageId(url), id: pageId(url), url, src: "jtask", title, done: false, day, raw: null, prop: SRC.jtask.prop, row: Object.assign({}, extra, { "Job Application Tracker": JSON.stringify([app]) }) }; if (day) { applyLocal(ne, day, t1, t2, undefined, end); S.ev.push(ne); } }
+      } else ne = await createIn(dest, title, day, t1, t2, false, extra, end);
       pref.lastDest = dest; savePref();
       closeSheet(); render(); notifyTabs();
       if (ne && ne.id) pushUndo(`Criado em ${SRC[dest] ? SRC[dest].l : "Google Calendar"} · ${short(title)}`, () => removeEv(ne));
@@ -1495,6 +1526,8 @@
     });
     root.addEventListener("change", ev => {
       if (ev.target.id === "cn-dest") { $("cn-app-w").hidden = ev.target.value !== "jtask"; renderPropFields("cn", ev.target.value, null); }
+      if (ev.target.id === "cn-allday" || ev.target.id === "cf-allday") syncWhen(ev.target.id.slice(0, 2));
+      if (ev.target.id === "cn-day" || ev.target.id === "cf-day") { const pf = ev.target.id.slice(0, 2), en = $(pf + "-end"); if (en) { en.min = ev.target.value; if (!en.value || en.value < ev.target.value) en.value = ev.target.value; } }
       if (ev.target.id === "cn-dest" || ev.target.id === "cf-cal") { const d = $(ev.target.id === "cn-dest" ? "cn-dot" : "cf-dot"), s = SRC[ev.target.value]; if (d && s) d.style.background = s.c; }
       if (ev.target.id === "cf-color") { const k = gKey(ev.target.dataset.cal); pref.sc[k] = ev.target.value; savePref(); if (SRC[k]) SRC[k].c = ev.target.value; render(); }
       if (ev.target.classList.contains("cal-mg-col")) { const k = ev.target.dataset.k; pref.sc[k] = ev.target.value; savePref(); if (SRC[k]) SRC[k].c = ev.target.value; render(); }
