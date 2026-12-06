@@ -168,6 +168,7 @@ export async function onRequest({ request, env, params, data }) {
       const r = await gcal(env, rt, `/calendars/${calId(body.cal)}/events?${q}`);
       return json(200, { events: r.items || [], accessRole: r.accessRole || null, nextPageToken: r.nextPageToken || null });
     }
+    if (op === "get-raw") { const r = await gcal(env, rt, `/calendars/${calId(body.cal)}/events/${evId(body.id)}`); return json(200, { event: r }); }
     if (op === "create-raw") { const r = await gcal(env, rt, `/calendars/${calId(body.cal)}/events`, { method: "POST", body: JSON.stringify(body.body || {}) }); return json(200, { event: r }); }
     if (op === "update-raw") { const r = await gcal(env, rt, `/calendars/${calId(body.cal)}/events/${evId(body.id)}`, { method: "PATCH", body: JSON.stringify(body.body || {}) }); return json(200, { event: r }); }
     if (op === "create") {

@@ -224,6 +224,7 @@ async function gtoken() { const d = await db.doc("app/google").get(); if (!d.exi
 const rfc = s => (/[zZ]|[+-]\d\d:\d\d$/.test(s) ? s : new Date(s).toISOString());
 function gBody(i) {
   const b = {};
+  if (i.recurrence !== undefined) b.recurrence = i.recurrence; // ["RRULE:…"]; [] tira a repetição
   if (i.summary !== undefined) b.summary = i.summary; if (i.description !== undefined) b.description = i.description; if (i.location !== undefined) b.location = i.location;
   if (i.startTime) {
     if (i.allDay) { b.start = { date: i.startTime.slice(0, 10), dateTime: null }; b.end = { date: (i.endTime || i.startTime).slice(0, 10), dateTime: null }; }
@@ -245,6 +246,7 @@ const GTOOLS = {
   async list_events(i) { const r = await gcall("events-raw", { cal: i.calendarId, de: rfc(i.startTime), ate: rfc(i.endTime), pageToken: i.pageToken || null }); return { payload: r }; },
   async create_event(i) { const r = await gcall("create-raw", { cal: i.calendarId, body: gBody(i) }); return { payload: { event: r.event } }; },
   async update_event(i) { const r = await gcall("update-raw", { cal: i.calendarId, id: i.eventId, body: gBody(i) }); return { payload: { event: r.event } }; },
+  async get_event(i) { const r = await gcall("get-raw", { cal: i.calendarId, id: i.eventId }); return { payload: { event: r.event } }; },
   async delete_event(i) { await gcall("delete", { cal: i.calendarId, id: i.eventId }); return { payload: { ok: true } }; },
 };
 

@@ -258,15 +258,78 @@
     const dt = !!d.dt && d.s.length > 10, a = dt ? new Date(d.s) : null, b = dt && d.e ? new Date(d.e) : null;
     const day = dt ? iso(a) : d.s.slice(0, 10);
     const w = dt ? { allDay: false, start: a, end: b && b > a ? b : new Date(a.getTime() + 3600000) } : { allDay: true, start: null, end: null, endDay: d.e && d.e.slice(0, 10) > day ? d.e.slice(0, 10) : null };
-    return Object.assign({ key: "pnl:" + id, id, url: "", src: "pnl", pnl: true, title: clean(d.title) || "(sem título)", done: !!d.done, day, prop: "Data", row: {}, raw: { s: d.s, e: d.e || null, dt }, meta: clean(d.notas || "") }, w);
+    return Object.assign({ key: "pnl:" + id, id, url: "", src: "pnl", pnl: true, title: clean(d.title) || "(sem título)", done: !!d.done, day, prop: "Data", row: {}, raw: { s: d.s, e: d.e || null, dt }, meta: clean(d.notas || ""), rrule: d.rrule || null, rule: parseRule(d.rrule), ex: d.exdates || [], doneDates: d.doneDates || [] }, w);
   }
   const pnlDate = (day, t1, t2, end) => t1 ? { s: localIso(day, t1), e: t2 && t2 > t1 ? localIso(day, t2) : null, dt: true } : { s: day, e: end && end > day ? end : null, dt: false };
   // as mesmas "propriedades" que o painel manda ao Notion (título, Done, date:…) viram campos do documento
+  // ---------- repetição (RRULE: o subconjunto que o Google e o painel entendem) ----------
+  const WD = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"], WD_PT = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+  function parseRule(str) {
+    if (!str) return null;
+    const m = {}; String(str).replace(/^RRULE:/i, "").split(";").forEach(x => { const [k, v] = x.split("="); if (k) m[k.toUpperCase()] = v; });
+    let freq = m.FREQ; if (!["DAILY", "WEEKLY", "MONTHLY", "YEARLY"].includes(freq)) return null;
+    const byday = m.BYDAY ? m.BYDAY.split(",").map(x => x.replace(/^[+-]?\d+/, "")).filter(x => WD.includes(x)) : [], interval = +m.INTERVAL || 1;
+    if (freq === "WEEKLY" && interval === 1 && byday.slice().sort().join() === "FR,MO,TH,TU,WE") freq = "WEEKDAYS";
+    return { freq, interval, byday, until: m.UNTIL ? `${m.UNTIL.slice(0, 4)}-${m.UNTIL.slice(4, 6)}-${m.UNTIL.slice(6, 8)}` : "", count: +m.COUNT || 0 };
+  }
+  function ruleStr(r, allDay) {
+    if (!r) return null;
+    let x = `FREQ=${r.freq === "WEEKDAYS" ? "WEEKLY" : r.freq}`;
+    if (r.interval > 1 && r.freq !== "WEEKDAYS") x += `;INTERVAL=${r.interval}`;
+    if (r.freq === "WEEKDAYS") x += ";BYDAY=MO,TU,WE,TH,FR"; else if (r.freq === "WEEKLY" && r.byday.length) x += `;BYDAY=${r.byday.join(",")}`;
+    if (r.until) x += `;UNTIL=${r.until.replace(/-/g, "")}${allDay ? "" : "T235959Z"}`; else if (r.count) x += `;COUNT=${r.count}`;
+    return "RRULE:" + x;
+  }
+  const dayDiff = (a, b) => Math.round((parseISO(b) - parseISO(a)) / 864e5);
+  // o dia segue o padrão da regra (sem olhar fim/quantidade)? o dia inicial sempre conta
+  function rulePattern(r, start, day) {
+    if (day === start) return true; if (day < start) return false;
+    const a = parseISO(start), b = parseISO(day), iv = r.interval || 1;
+    if (r.freq === "DAILY") return dayDiff(start, day) % iv === 0;
+    if (r.freq === "WEEKLY" || r.freq === "WEEKDAYS") { const ds = r.freq === "WEEKDAYS" ? ["MO", "TU", "WE", "TH", "FR"] : r.byday.length ? r.byday : [WD[a.getDay()]]; return ds.includes(WD[b.getDay()]) && Math.round((monday(b) - monday(a)) / (7 * 864e5)) % iv === 0; }
+    if (r.freq === "MONTHLY") return b.getDate() === a.getDate() && ((b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth()) % iv === 0;
+    if (r.freq === "YEARLY") return b.getMonth() === a.getMonth() && b.getDate() === a.getDate() && (b.getFullYear() - a.getFullYear()) % iv === 0;
+    return false;
+  }
+  const countMemo = new Map();
+  function ruleOccurs(r, start, day) {
+    if (!r || day < start || (r.until && day > r.until) || !rulePattern(r, start, day)) return false;
+    if (!r.count) return true;
+    const k = start + JSON.stringify(r); let set = countMemo.get(k);
+    if (!set) { set = new Set(); for (let d = start, i = 0; set.size < r.count && i < 4000; d = shift(d, 1), i++) if (rulePattern(r, start, d)) set.add(d); countMemo.set(k, set); }
+    return set.has(day);
+  }
+  // as datas de uma série (o Notion não tem repetição: o painel cria uma página por data)
+  function ruleDates(r, start, max = 60, horizon = 366) {
+    const out = [];
+    for (let d = start, i = 0; out.length < max && i < 4000; d = shift(d, 1), i++) { if (r.until && d > r.until) break; if (!r.until && !r.count && dayDiff(start, d) > horizon) break; if (ruleOccurs(r, start, d)) out.push(d); }
+    return out;
+  }
+  function ruleText(r, day) {
+    if (!r) return "Não se repete";
+    const iv = r.interval || 1, b = parseISO(day || todayISO()), ds = r.byday && r.byday.length ? r.byday : [WD[b.getDay()]];
+    let t = r.freq === "WEEKDAYS" ? "Dias úteis (seg a sex)" : r.freq === "DAILY" ? (iv > 1 ? `A cada ${iv} dias` : "Todo dia")
+      : r.freq === "WEEKLY" ? `${iv > 1 ? `A cada ${iv} semanas` : "Toda semana"}: ${ds.map(x => WD_PT[WD.indexOf(x)]).join(", ")}`
+      : r.freq === "MONTHLY" ? `${iv > 1 ? `A cada ${iv} meses` : "Todo mês"} no dia ${b.getDate()}` : `${iv > 1 ? `A cada ${iv} anos` : "Todo ano"} em ${b.getDate()}/${b.getMonth() + 1}`;
+    if (r.until) t += `, até ${r.until.slice(8, 10)}/${r.until.slice(5, 7)}/${r.until.slice(0, 4)}`; else if (r.count) t += `, ${r.count} vezes`;
+    return t;
+  }
+  // ocorrência de uma série da Agenda do painel num dia (mesma hora e duração do original)
+  function pnlInst(m, day) {
+    const x = Object.assign({}, m, { key: m.key + "@" + day, day, inst: day, done: (m.doneDates || []).includes(day) });
+    if (!m.allDay && m.start) { const a = new Date(`${day}T${hm(m.start)}:00`); x.start = a; x.end = new Date(a.getTime() + (m.end - m.start)); }
+    if (m.allDay && m.endDay) x.endDay = shift(day, dayDiff(m.day, m.endDay));
+    return x;
+  }
+  const pnlMaster = e => S.pnl.find(x => x.id === e.id) || null;
+  const pnlFor = day => !on("pnl") ? [] : S.pnl.filter(e => !e.rule && (e.day === day || (e.allDay && e.endDay && e.day < day && day <= e.endDay)))
+    .concat(S.pnl.filter(e => e.rule && !(e.ex || []).includes(day) && ruleOccurs(e.rule, e.day, day)).map(e => pnlInst(e, day)));
   function pnlPatch(props) {
     const o = {};
     for (const k in props) {
       const v = props[k];
       if (k === "Name") o.title = v;
+      else if (k === "rrule") o.rrule = v;
       else if (k === "Done") o.done = v === "__YES__";
       else { const m = k.match(/^date:[^:]+:(start|end|is_datetime)$/); if (m) { if (m[1] === "start") o.s = v; else if (m[1] === "end") o.e = v; else o.dt = !!v; } }
     }
@@ -313,7 +376,7 @@
     if (x.start && x.start.dateTime) { const a = new Date(x.start.dateTime), b = x.end && x.end.dateTime ? new Date(x.end.dateTime) : null; w = { day: iso(a), allDay: false, start: a, end: b && b > a ? b : new Date(a.getTime() + 3600000) }; }
     else if (x.start && x.start.date) { const st = x.start.date, en = x.end && x.end.date ? shift(x.end.date, -1) : st; w = { day: st, allDay: true, endDay: en > st ? en : null }; }
     else return null;
-    return Object.assign({ key: k + "|" + x.id, id: x.id, url: x.htmlLink || "https://calendar.google.com/", src: k, cal: c.id, title: clean(x.summary) || "(sem título)", done: false, raw: null, ro, gcal: true, meta: clean(x.location), desc: x.description || "", loc: x.location || "" }, w);
+    return Object.assign({ key: k + "|" + x.id, id: x.id, url: x.htmlLink || "https://calendar.google.com/", src: k, cal: c.id, title: clean(x.summary) || "(sem título)", done: false, raw: null, ro, gcal: true, series: x.recurringEventId || null, meta: clean(x.location), desc: x.description || "", loc: x.location || "" }, w);
   }
   async function gList(c, from, to) {
     const out = []; let tok = null, n = 0;
@@ -406,6 +469,7 @@
   const gErr = e => Object.assign(e && typeof e === "object" ? e : { code: "erro" }, { g: true });
   // apaga de verdade: Google exclui o evento; Notion manda a página para a lixeira (dá para restaurar)
   async function removeEv(e) {
+    if (e.pnl && e.inst) { const m = pnlMaster(e); if (!m || !S.db) throw { code: "no_db" }; m.ex = (m.ex || []).concat(e.inst); await S.db.doc(`${PNL}/${m.id}`).update({ exdates: m.ex }); return; } // só esta ocorrência
     if (e.pnl) { if (!S.db) throw { code: "no_db" }; await S.db.doc(`${PNL}/${e.id}`).delete(); S.pnl = S.pnl.filter(x => x.id !== e.id); return; }
     if (!S.mcp) throw { code: "no_mcp" };
     if (e.gcal) {
@@ -420,7 +484,8 @@
   }
   // volta o item apagado: Notion tira da lixeira (mesma página, com tudo); Google recria o evento (novo id, mesmo título, horário, descrição e local)
   async function restoreEv(e) {
-    if (e.pnl) { const d = { title: e.title, s: e.raw.s, e: e.raw.e, dt: !!e.raw.dt, done: !!e.done }; await S.db.doc(`${PNL}/${e.id}`).set(d); if (!S.pnl.some(x => x.id === e.id)) S.pnl.push(e); return e; }
+    if (e.pnl && e.inst) { const m = pnlMaster(e); if (m) { m.ex = (m.ex || []).filter(d => d !== e.inst); await S.db.doc(`${PNL}/${m.id}`).update({ exdates: m.ex }); } return e; }
+    if (e.pnl) { const d = { title: e.title, s: e.raw.s, e: e.raw.e, dt: !!e.raw.dt, done: !!e.done, rrule: e.rrule || null, exdates: e.ex || [], doneDates: e.doneDates || [] }; await S.db.doc(`${PNL}/${e.id}`).set(d); if (!S.pnl.some(x => x.id === e.id)) S.pnl.push(e); return e; }
     if (!S.mcp) throw { code: "no_mcp" };
     if (!e.gcal) {
       await call("notion-restore-pages", { page_ids: [e.id] }, { cache: false });
@@ -484,8 +549,8 @@
     // evento com hora que passa da meia-noite (como no Notion Calendar): continua no(s) dia(s) seguinte(s), do início do dia até o fim
     const midnight = parseISO(day);
     const cont = e => on(e.src) && !e.allDay && e.start && e.end && e.day < day && e.end > midnight && iso(e.end) >= day && !(iso(e.end) === day && minsOf(e.end) === 0);
-    const conts = S.ev.concat(S.g.ev, S.pnl).filter(cont).map(e => Object.assign(Object.create(Object.getPrototypeOf(e)), e, { day, start: midnight, cont: true, origStart: e.start, origDay: e.day }));
-    const list = S.ev.filter(hit).concat(S.g.ev.filter(hit), S.pnl.filter(hit), treinosFor(day), conts);
+    const conts = S.ev.concat(S.g.ev, S.pnl.filter(e => !e.rule)).filter(cont).map(e => Object.assign(Object.create(Object.getPrototypeOf(e)), e, { day, start: midnight, cont: true, origStart: e.start, origDay: e.day }));
+    const list = S.ev.filter(hit).concat(S.g.ev.filter(hit), pnlFor(day), treinosFor(day), conts);
     return list.sort((a, b) => (a.allDay === b.allDay ? 0 : a.allDay ? -1 : 1) || (a.start && b.start ? a.start - b.start : 0) || (a.done - b.done) || ORDER.indexOf(a.src) - ORDER.indexOf(b.src) || a.title.localeCompare(b.title));
   }
 
@@ -496,6 +561,19 @@
     if (pref.view === "week") { const start = S.rolling || narrow() ? c : monday(c), end = addDays(start, stripN() - 1); return { start, end, label: start.getMonth() === end.getMonth() ? `${start.getDate()}–${end.getDate()} de ${MON[end.getMonth()]} de ${end.getFullYear()}` : `${start.getDate()} ${MON3[start.getMonth()]} – ${end.getDate()} ${MON3[end.getMonth()]} ${end.getFullYear()}` }; }
     if (pref.view === "day") return { start: c, end: c, label: `${["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"][c.getDay()]}, ${c.getDate()} de ${MON[c.getMonth()]}` };
     const start = c, end = addDays(c, 20); return { start, end, label: `${c.getDate()} ${MON3[c.getMonth()]} – ${end.getDate()} ${MON3[end.getMonth()]}` };
+  }
+  // item selecionado pelo teclado (contorno)
+  function markSel() { document.querySelectorAll("#cal-body .kb-sel").forEach(x => x.classList.remove("kb-sel")); if (S.sel) document.querySelectorAll(`#cal-body [data-ev="${CSS.escape(S.sel)}"]`).forEach(x => x.classList.add("kb-sel")); }
+  // ⌘D: duplica no mesmo calendário, mesmo dia e horário (série vira item único)
+  async function dupEv(e) {
+    if (e.ro || !(e.gcal || e.pnl || MOVE_TO.includes(e.src))) { toast("Este item não pode ser duplicado aqui."); return; }
+    try { const ne = await createIn(e.pnl ? "pnl" : e.src, e.title + " (cópia)", e.day, tOf(e) || "", t2Of(e) || "", false, null, e.allDay ? e.endDay || null : null); render(); notifyTabs(); if (ne && ne.key) { S.sel = ne.key; markSel(); pushUndo(`Duplicado · ${short(e.title)}`, () => removeEv(ne)); } else toast("Duplicado"); }
+    catch (err) { toast(err && err.g ? gErrCopy(err) : errCopy(err)); }
+  }
+  function keysHelp() {
+    const K = [["N", "Novo evento"], ["Enter", "Abrir o item selecionado"], ["↑ ↓", "Selecionar o item anterior/seguinte"], ["Delete ⌫", "Excluir o item sob o mouse ou selecionado"], ["⌘/Ctrl D", "Duplicar o item"], ["⌘/Ctrl Z", "Desfazer"], ["⌘/Ctrl Enter", "Salvar a ficha aberta"], ["Esc", "Fechar / tirar a seleção"],
+      ["M", "Mês"], ["S ou W", "Semana"], ["D", "Dia"], ["L", "Lista"], ["T", "Hoje"], ["← → ou J K", "Período anterior/seguinte"], ["C", "Calendários"], ["R", "Resumo do dia"], ["?", "Esta lista"]];
+    openSheet(`<div class="cal-sh-h"><span class="cal-sh-src">Atalhos de teclado</span><button class="btn ghost" data-close-sheet>Fechar</button></div><dl class="cal-keys">${K.map(([k, l]) => `<dt>${k.split(" ").map(x => /^(ou)$/.test(x) ? x : `<kbd>${esc(x)}</kbd>`).join(" ")}</dt><dd>${esc(l)}</dd>`).join("")}</dl>`);
   }
   function render() {
     if (!S.started) return;
@@ -538,6 +616,7 @@
       fit(keep === null); clearTimeout(S.fitT); S.fitT = setTimeout(() => fit(keep === null), 220);
     } else body.style.height = `${availH()}px`;
     renderSide();
+    markSel();
   }
   // cardio registrado na base Workouts (natação, esteira, bike…) fica na cor do cardio, não no azul da musculação
   const CARDIO_RX = /cardio|esteira|corrid|run\b|running|bike|bicicleta|el[ií]ptic|caminhad|futebol|soccer|spinning|treadmill|walk|nata[cç][aã]o|swim|remo|rowing|pedal|trote|hiit|escada|stairs/i;
@@ -929,7 +1008,8 @@
   }
 
   // ---------- ficha do evento ----------
-  const evBy = key => S.ev.find(e => e.key === key) || S.g.ev.find(e => e.key === key) || S.pnl.find(e => e.key === key) || null;
+  const evBy = key => S.ev.find(e => e.key === key) || S.g.ev.find(e => e.key === key) || S.pnl.find(e => e.key === key)
+    || (String(key).includes("@") ? (m => m && pnlInst(m, key.split("@")[1]))(S.pnl.find(e => e.key === key.split("@")[0])) : null);
   const titleProp = e => e.gcal ? "summary" : ["ptask", "jtask", "devtask", "pnl"].includes(e.src) ? "Name" : NDB[e.src] && NDB[e.src].title ? NDB[e.src].title : null;
   function doneProps(e, v) {
     const s = SRC[e.src];
@@ -939,6 +1019,7 @@
     return n.done.k === "check" ? { [n.done.p]: v ? "__YES__" : "__NO__" } : { Status: v ? n.done.on : n.done.off };
   }
   function openEv(key) {
+    S.sel = key;
     const e = evBy(key) || (key.startsWith("treino:") ? null : null);
     if (!e) { if (key.startsWith("treino:")) goTab("saude"); return; }
     const s = SRC[e.src], editable = s.prop !== null && !e.ro, titleEdit = !e.ro && !!titleProp(e);
@@ -953,13 +1034,23 @@
         ${dueOf(e) ? `<p class="cal-due">⚑ Entrega: <b>${esc(dueOf(e).label)}</b>${dueOf(e).from ? ` · ${esc(dueOf(e).from)}` : ""}</p>` : ""}
         ${calSel}
         ${(!e.gcal && !e.ro && e.id && DS[e.src]) || canMove ? `<div class="cal-props" id="cf-props"${DS[e.src] ? "" : " hidden"}></div>` : ""}
+        ${(e.series || e.inst) && editable ? `<div class="seg cal-scope" id="cf-scope" role="group" aria-label="Aplicar a"><button type="button" data-scope="one" aria-pressed="true">Só este evento</button><button type="button" data-scope="all" aria-pressed="false">Todos os eventos</button></div>` : ""}
         ${editable ? (s.time ? whenFields("cf", e.day, st, en, !!e.allDay, e.endDay || e.day, dueOf(e) ? dueOf(e).day : "") : `<div class="cal-fr"><label class="field">Dia<input id="cf-day" type="date" value="${e.day}"${dueOf(e) ? ` max="${dueOf(e).day}"` : ""}></label></div>`) : `<p class="cal-sh-d">${e.day.slice(8, 10)}/${e.day.slice(5, 7)}/${e.day.slice(0, 4)}</p>`}
+        ${editable && s.time && (e.gcal || e.pnl) ? `<div id="cf-repw"${e.series || e.inst ? " hidden" : ""}>${e.series ? `<p class="c-mini">${window.painelSpin ? window.painelSpin("Lendo a repetição…") : "Lendo a repetição…"}</p>` : repFields("cf", e.inst ? (pnlMaster(e) || {}).rule || null : null, e.inst ? (pnlMaster(e) || {}).day || e.day : e.day)}</div>` : ""}
+        ${e.series || e.inst ? `<p class="c-mini cal-rep-note">↻ ${esc(e.inst ? ruleText((pnlMaster(e) || {}).rule, (pnlMaster(e) || {}).day) : "Evento que se repete no Google Calendar")}</p>` : ""}
         ${s.done ? `<label class="c-check-row"><input type="checkbox" id="cf-done"${e.done ? " checked" : ""}> Concluída</label>` : ""}
         ${e.gcal ? `<label class="cal-color">Cor desta agenda no painel <input type="color" id="cf-color" data-cal="${esc(e.cal)}" value="${esc(/^#/.test(s.c) ? s.c : "#039be5")}"></label>` : ""}
-        <div class="c-actions">${editable || s.done || titleEdit || canMove || DS[e.src] ? `<button class="btn primary" type="submit">Salvar</button>` : ""}${e.url ? `<a class="c-link" href="${esc(e.url)}" target="_blank" rel="noopener">Abrir no ${e.gcal ? "Google Calendar" : "Notion"} ↗</a>` : ""}${canDel ? `<button type="button" class="btn ghost c-danger" data-del-ev="${esc(e.key)}">Excluir</button>` : ""}${(e.src === "workout" || e.src === "run") && !e.done && e.day <= iso(new Date()) && window.painelOpenReg ? `<button type="button" class="btn" data-reg-tr="${e.day}" data-reg-k="${e.src === "run" || /cardio|esteira|corrid|run\b|bike|bicic|el[ií]ptic|caminhad|futebol|soccer|remo|nata|escada|stair/i.test(e.title) ? "cardio" : "hevy"}">Registrar treino</button>` : ""}${s.tab ? `<button type="button" class="btn ghost" data-gotab="${s.tab}">Ver na aba ${esc({ self: "Self Improvement", carreira: "Carreira", saude: "Saúde", financas: "Finanças" }[s.tab])}</button>` : ""}</div>
+        <div class="c-actions">${editable || s.done || titleEdit || canMove || DS[e.src] ? `<button class="btn primary" type="submit">Salvar</button>` : ""}${e.url ? `<a class="c-link" href="${esc(e.url)}" target="_blank" rel="noopener">Abrir no ${e.gcal ? "Google Calendar" : "Notion"} ↗</a>` : ""}${canDel ? (e.series || e.inst ? `<button type="button" class="btn ghost c-danger" data-del-ev="${esc(e.key)}">Excluir este</button><button type="button" class="btn ghost c-danger" data-del-all="${esc(e.key)}">Excluir todos</button>` : `<button type="button" class="btn ghost c-danger" data-del-ev="${esc(e.key)}">Excluir</button>`) : ""}${(e.src === "workout" || e.src === "run") && !e.done && e.day <= iso(new Date()) && window.painelOpenReg ? `<button type="button" class="btn" data-reg-tr="${e.day}" data-reg-k="${e.src === "run" || /cardio|esteira|corrid|run\b|bike|bicic|el[ií]ptic|caminhad|futebol|soccer|remo|nata|escada|stair/i.test(e.title) ? "cardio" : "hevy"}">Registrar treino</button>` : ""}${s.tab ? `<button type="button" class="btn ghost" data-gotab="${s.tab}">Ver na aba ${esc({ self: "Self Improvement", carreira: "Carreira", saude: "Saúde", financas: "Finanças" }[s.tab])}</button>` : ""}</div>
         <p class="c-msg" id="cf-msg" hidden></p>
       </form>`);
     if (!e.gcal && !e.ro && e.id && DS[e.src]) renderPropFields("cf", e.src, e);
+    // série do Google: lê a regra no evento-mestre para mostrar e editar "Todos os eventos"
+    if (e.series && $("cf-repw")) gMaster(e).then(m => {
+      const w = $("cf-repw"); if (!w || !m || ($("cal-evf") || {}).dataset?.key !== e.key) return;
+      const r = parseRule((m.recurrence || []).find(x => /^RRULE/i.test(x))), mday = m.start && (m.start.date || iso(new Date(m.start.dateTime)));
+      w.innerHTML = repFields("cf", r, mday || e.day);
+      const note = document.querySelector("#cal-evf .cal-rep-note"); if (note && r) note.textContent = "↻ " + ruleText(r, mday);
+    }).catch(() => { const w = $("cf-repw"); if (w) w.innerHTML = `<p class="c-mini">Não consegui ler a repetição desta série.</p>`; });
   }
   function openHabDay(day) {
     const hb = S.habits.filter(h => h.day === day);
@@ -995,6 +1086,35 @@
     const day = $(pfx + "-day")?.value || "", on = !!$(pfx + "-allday")?.checked;
     return on ? { day, t1: "", t2: "", end: $(pfx + "-end")?.value || day } : { day, t1: $(pfx + "-t1")?.value || "", t2: $(pfx + "-t2")?.value || "", end: null };
   }
+  function repFields(pfx, rule, day) {
+    const r = rule || { freq: "none", interval: 1, byday: [], until: "", count: 0 }, b = parseISO(day || todayISO());
+    const ds = r.byday && r.byday.length ? r.byday : [WD[b.getDay()]], endk = r.until ? "until" : r.count ? "count" : "never";
+    return `<div class="cal-rep" id="${pfx}-rep">
+      <div class="cal-fr"><label class="field">Repetir<select id="${pfx}-freq">${[["none", "Não se repete"], ["DAILY", "Todo dia"], ["WEEKDAYS", "Dias úteis (seg a sex)"], ["WEEKLY", "Toda semana"], ["MONTHLY", "Todo mês"], ["YEARLY", "Todo ano"]].map(([v, l]) => `<option value="${v}"${(rule ? r.freq : "none") === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="field cal-rep-i"${rule && r.freq !== "WEEKDAYS" ? "" : " hidden"}>A cada<input id="${pfx}-int" type="number" inputmode="numeric" min="1" max="99" value="${r.interval || 1}"></label></div>
+      <div class="cal-wdays"${rule && r.freq === "WEEKLY" ? "" : " hidden"} role="group" aria-label="Dias da semana">${[1, 2, 3, 4, 5, 6, 0].map(i => `<button type="button" data-wd="${WD[i]}" aria-pressed="${ds.includes(WD[i])}" aria-label="${WD_PT[i]}">${WD_PT[i]}</button>`).join("")}</div>
+      <div class="cal-fr cal-rep-e"${rule ? "" : " hidden"}><label class="field">Termina<select id="${pfx}-endk"><option value="never"${endk === "never" ? " selected" : ""}>Nunca</option><option value="until"${endk === "until" ? " selected" : ""}>Em uma data</option><option value="count"${endk === "count" ? " selected" : ""}>Depois de N vezes</option></select></label>
+        <label class="field cal-rep-u"${endk === "until" ? "" : " hidden"}>Até<input id="${pfx}-until" type="date" value="${r.until || ""}" min="${day || ""}"></label>
+        <label class="field cal-rep-c"${endk === "count" ? "" : " hidden"}>Vezes<input id="${pfx}-count" type="number" inputmode="numeric" min="2" max="365" value="${r.count || 10}"></label></div>
+      <p class="c-mini cal-repsum" id="${pfx}-repsum">${rule ? esc(ruleText(rule, day)) : ""}</p></div>`;
+  }
+  function readRep(pfx) {
+    const f = $(pfx + "-freq"); if (!f || f.value === "none" || f.closest("[hidden]")) return null;
+    const freq = f.value, k = $(pfx + "-endk").value;
+    return { freq, interval: freq === "WEEKDAYS" ? 1 : Math.max(1, Math.min(99, +$(pfx + "-int").value || 1)), byday: freq === "WEEKLY" ? [...document.querySelectorAll(`#${pfx}-rep [data-wd][aria-pressed="true"]`)].map(x => x.dataset.wd) : [],
+      until: k === "until" ? $(pfx + "-until").value || "" : "", count: k === "count" ? Math.max(2, Math.min(365, +$(pfx + "-count").value || 2)) : 0 };
+  }
+  function syncRep(pfx) {
+    const box = $(pfx + "-rep"); if (!box) return;
+    const fr = $(pfx + "-freq").value, k = $(pfx + "-endk").value, day = $(pfx + "-day")?.value || todayISO();
+    box.querySelector(".cal-rep-i").hidden = fr === "none" || fr === "WEEKDAYS";
+    box.querySelector(".cal-rep-e").hidden = fr === "none";
+    box.querySelector(".cal-wdays").hidden = fr !== "WEEKLY";
+    box.querySelector(".cal-rep-u").hidden = k !== "until"; box.querySelector(".cal-rep-c").hidden = k !== "count";
+    const un = $(pfx + "-until"); un.min = day;
+    const dest = pfx === "cn" ? $("cn-dest")?.value : null, r = readRep(pfx);
+    $(pfx + "-repsum").textContent = !r ? "" : ruleText(r, day) + (dest && DS[dest] && dest !== "pnl" ? ` · no Notion vira uma página por data (${ruleDates(r, day).length})` : "");
+  }
   const lastDest = () => { const k = pref.lastDest; return k && SRC[k] && !SRC[k].ro && (k === "pnl" || MOVE_TO.includes(k) || SRC[k].g) ? k : "ptask"; };
   function openNew(day, t1, t2) {
     const apps = S.apps.slice().sort((a, b) => a.name.localeCompare(b.name)), sel = lastDest();
@@ -1004,6 +1124,7 @@
         <div class="cal-fr"><label class="field">Calendário<span class="cal-dest"><i id="cn-dot" style="background:${SRC[sel].c}"></i><select id="cn-dest">${destOpts(sel)}</select></span></label><label class="field" id="cn-app-w" hidden>Candidatura<select id="cn-app"><option value="">—</option>${apps.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label></div>
         <div class="cal-props" id="cn-props"></div>
         ${whenFields("cn", day, t1, t2, !t1, day)}
+        ${repFields("cn", null, day)}
         <div class="c-actions"><button class="btn primary" type="submit">Criar</button></div>
         <p class="c-msg" id="cn-msg" hidden></p>
       </form>`);
@@ -1066,7 +1187,20 @@
     return d.min == null || !t1 || toMin(t1) <= d.min;
   }
   const dueMsg = e => { const d = dueOf(e); return d ? `Entrega em ${d.label}${d.from ? ` (${d.from})` : ""}: não dá para agendar depois disso.` : ""; };
+  // tira uma ocorrência da série do painel e a recria sozinha (mover/editar "só este")
+  async function pnlDetach(e, w, undo = true) {
+    const m = pnlMaster(e); if (!m || !S.db) return null;
+    m.ex = (m.ex || []).concat(e.inst); render();
+    try {
+      await S.db.doc(`${PNL}/${m.id}`).update({ exdates: m.ex });
+      const ne = await createIn("pnl", w.title, w.day, w.t1, w.t2, !!w.done, null, w.end || null);
+      render(); notifyTabs();
+      if (undo) pushUndo(`Só este evento · ${short(w.title)}`, async () => { if (ne) await removeEv(ne); m.ex = m.ex.filter(d => d !== e.inst); await S.db.doc(`${PNL}/${m.id}`).update({ exdates: m.ex }); });
+      return ne;
+    } catch (err) { m.ex = m.ex.filter(d => d !== e.inst); render(); toast(errCopy(err)); return null; }
+  }
   async function moveEv(e, day, t1, t2, undo = true) {
+    if (e.pnl && e.inst) return pnlDetach(e, { title: e.title, day, t1, t2, done: e.done, end: e.allDay && e.endDay ? shift(day, dayDiff(e.day, e.endDay)) : null }, undo);
     if (undo && !okDue(e, day, t1)) { toast(dueMsg(e)); render(); return; }
     const was = { day: e.day, allDay: e.allDay, start: e.start, end: e.end, raw: e.raw, endDay: e.endDay };
     const w1 = tOf(e), w2 = t2Of(e);
@@ -1083,6 +1217,13 @@
   }
   async function toggleDone(e, undo = true) {
     const s = SRC[e.src]; if (!s.done) return;
+    if (e.pnl && e.inst) { // série do painel: cada ocorrência guarda o seu "feito"
+      const m = pnlMaster(e); if (!m || !S.db) return;
+      const was = m.doneDates.includes(e.inst); m.doneDates = was ? m.doneDates.filter(d => d !== e.inst) : m.doneDates.concat(e.inst); render();
+      try { await S.db.doc(`${PNL}/${m.id}`).update({ doneDates: m.doneDates }); if (undo) pushUndo(`${was ? "Reaberta" : "Concluída"} · ${short(e.title)}`, () => toggleDone(e, false)); }
+      catch (err) { if (!undo) throw err; toast(errCopy(err)); }
+      return;
+    }
     const was = e.done; e.done = !was; S.busy.add(e.key); render();
     try { await update(e.id, doneProps(e, e.done)); notifyTabs(); if (undo) pushUndo(`${e.done ? "Concluída" : "Reaberta"} · ${short(e.title)}`, () => toggleDone(e, false)); }
     catch (err) { e.done = was; if (!undo) throw err; toast(errCopy(err)); }
@@ -1113,6 +1254,20 @@
     const s = SRC[e.src], props = {}, btn = f.querySelector("[type=submit]");
     const title = $("cf-title") ? $("cf-title").value.trim() : null;
     const dest = $("cf-cal") ? $("cf-cal").value : e.src;
+    // série: "Só este evento" ou "Todos os eventos"
+    const scope = $("cf-scope") ? (($("cf-scope").querySelector('[aria-pressed="true"]') || {}).dataset || {}).scope || "one" : null;
+    if (scope && dest === e.src) {
+      const w = $("cf-allday") ? readWhen("cf") : { day: e.day, t1: tOf(e) || "", t2: t2Of(e) || "", end: null };
+      if (w.end && w.end < w.day) { msg("cf-msg", "O término não pode ser antes do início."); return; }
+      const nt = title || e.title, dn = $("cf-done") ? $("cf-done").checked : e.done;
+      if (scope === "all") return saveSeries(e, nt, w, readRep("cf"), btn);
+      if (e.pnl) {
+        const same = w.day === e.day && nt === e.title && w.t1 === (e.allDay ? "" : hm(e.start)) && (!w.t1 || w.t2 === (e.end ? hm(e.end) : "")) && (w.t1 || (w.end || w.day) === (e.endDay || e.day));
+        if (same) { if (dn !== e.done) await toggleDone(e); closeSheet(); render(); return; } // só marcou feito
+        btn.disabled = true; await pnlDetach(e, { title: nt, day: w.day, t1: w.t1, t2: w.t2, done: dn, end: w.end }); closeSheet(); render(); return;
+      }
+      // Google "só este": a ocorrência tem id próprio e segue o caminho normal abaixo
+    }
     if (dest !== e.src) {
       const w = $("cf-allday") ? readWhen("cf") : $("cf-day") ? { day: $("cf-day").value, t1: "", t2: "", end: null } : { day: e.day, t1: tOf(e) || "", t2: t2Of(e) || "", end: e.allDay ? e.endDay || e.day : null };
       if (w.end && w.end < w.day) { msg("cf-msg", "O término não pode ser antes do início."); return; }
@@ -1134,11 +1289,19 @@
     if (s.done && done !== e.done) Object.assign(props, doneProps(e, done));
     const xp = e.gcal || e.pnl ? { out: {}, old: {} } : readProps("cf", true);
     Object.assign(props, xp.out);
+    // tornar repetido (evento único do Google ou do painel)
+    const newRule = !e.series && !e.inst && (e.gcal || e.pnl) ? readRep("cf") : null;
+    if (newRule) {
+      const ad = $("cf-allday") ? $("cf-allday").checked : !!e.allDay;
+      if (e.gcal) { if (!dateChanged) Object.assign(props, gTimes(e, e.day, tOf(e) || "", t2Of(e) || "")); props.recurrence = [ruleStr(newRule, ad)]; }
+      else props.rrule = ruleStr(newRule, ad);
+    }
     if (!Object.keys(props).length) { msg("cf-msg", "Nada mudou.", true); return; }
     btn.disabled = true;
     try {
       const dur = !e.allDay && e.start && e.end ? e.end - e.start : null;
       if (e.gcal) await gUpdate(e, props); else await update(e.id, props);
+      if (newRule && e.gcal) gLoad(true);
       if (title && title !== e.title) e.title = title;
       if (dateChanged) { if (day) { const span = endD === undefined && e.allDay && e.endDay ? e.endDay : endD; applyLocal(e, day, t1, t2, dur, span || null); } else S.ev = S.ev.filter(x => x !== e); }
       e.done = done;
@@ -1156,28 +1319,79 @@
     } catch (err) { msg("cf-msg", errCopy(err)); }
     finally { if (btn.isConnected) btn.disabled = false; }
   }
+  // evento-mestre de uma série do Google (regra e início da série)
+  S.gMaster = {};
+  async function gMaster(e) {
+    if (S.gMaster[e.series]) return S.gMaster[e.series];
+    let p; try { p = payloadOf(await S.mcp.callTool(GCAL, "get_event", { calendarId: e.cal, eventId: e.series }, { cache: false })); } catch (err) { throw gErr(err); }
+    const ev = p && (p.event || p); if (ev && ev.id) S.gMaster[e.series] = ev; return ev || null;
+  }
+  // "Todos os eventos": muda a série inteira (título, horário, regra); mudar o dia desloca a série pelos mesmos dias
+  async function saveSeries(e, title, w, rule, btn) {
+    btn.disabled = true;
+    try {
+      if (e.pnl) {
+        const m = pnlMaster(e); if (!m) return;
+        const nd = shift(m.day, dayDiff(e.inst, w.day)), end = w.end ? shift(nd, dayDiff(w.day, w.end)) : null;
+        const old = { title: m.title, s: m.raw.s, e: m.raw.e, dt: !!m.raw.dt, rrule: m.rrule || null };
+        await update(m.id, Object.assign({ Name: title, rrule: ruleStr(rule, !w.t1) }, dateProps(m, nd, w.t1, w.t2, end)));
+        pushUndo(`Série atualizada · ${short(title)}`, () => S.db.doc(`${PNL}/${m.id}`).update(old));
+      } else {
+        const m = await gMaster(e); if (!m || !m.start) throw { code: "erro", message: "Não achei a série no Google Calendar." };
+        const mday = m.start.date || iso(new Date(m.start.dateTime)), nd = shift(mday, dayDiff(e.day, w.day)), end = w.end ? shift(nd, dayDiff(w.day, w.end)) : null;
+        const input = Object.assign({ calendarId: e.cal, eventId: e.series, summary: title, recurrence: rule ? [ruleStr(rule, !w.t1)] : [] }, gTimes(null, nd, w.t1, w.t2, w.t1 ? undefined : end));
+        const back = { calendarId: e.cal, eventId: e.series, summary: m.summary || "", recurrence: m.recurrence || [] };
+        if (m.start.date) Object.assign(back, { allDay: true, startTime: m.start.date + "T00:00:00", endTime: (m.end && m.end.date || m.start.date) + "T00:00:00" });
+        else Object.assign(back, { startTime: locStr(new Date(m.start.dateTime)), endTime: locStr(new Date(m.end.dateTime)) });
+        try { await S.mcp.callTool(GCAL, "update_event", input, { cache: false }); } catch (err) { throw gErr(err); }
+        delete S.gMaster[e.series];
+        pushUndo(`Série atualizada · ${short(title)}`, async () => { try { await S.mcp.callTool(GCAL, "update_event", back, { cache: false }); } catch (err) { throw gErr(err); } gLoad(true); });
+        gLoad(true);
+      }
+      closeSheet(); render(); notifyTabs();
+    } catch (err) { msg("cf-msg", err && err.g ? gErrCopy(err) : errCopy(err)); }
+    finally { if (btn.isConnected) btn.disabled = false; }
+  }
+  async function delSeries(e, btn) {
+    if (!e || !confirm(`Excluir todos os eventos de “${e.title}”?`)) return;
+    if (btn) btn.disabled = true;
+    try {
+      if (e.pnl) { const m = pnlMaster(e); if (!m) return; await removeEv(m); pushUndo(`Série excluída · ${short(e.title)}`, () => restoreEv(m)); }
+      else {
+        try { await S.mcp.callTool(GCAL, "delete_event", { calendarId: e.cal, eventId: e.series, notificationLevel: "NONE" }, { cache: false }); } catch (err) { throw gErr(err); }
+        try { await S.mcp.invalidate(GCAL, "list_events"); } catch {}
+        S.g.ev = S.g.ev.filter(x => x.series !== e.series); delete S.gMaster[e.series]; toast("Série excluída do Google Calendar");
+      }
+      closeSheet(); render(); notifyTabs();
+    } catch (err) { msg("cf-msg", err && err.g ? gErrCopy(err) : errCopy(err)); if (btn && btn.isConnected) btn.disabled = false; }
+  }
   // cria no destino e devolve o novo item (já na lista); Google precisa de um dia
-  async function createIn(dest, title, day, t1, t2, done, extra, end) {
+  async function createIn(dest, title, day, t1, t2, done, extra, end, rule) {
     if (dest === "pnl") {
       if (!S.db) throw { code: "no_db" };
-      const d = Object.assign({ title, done: !!done, criado: new Date().toISOString() }, pnlDate(day, t1, t2, end));
+      const d = Object.assign({ title, done: !!done, criado: new Date().toISOString() }, pnlDate(day, t1, t2, end), rule ? { rrule: ruleStr(rule, !t1), exdates: [], doneDates: [] } : {});
       const ref = await S.db.collection(PNL).add(d), ne = pnlEv(ref.id, d);
       if (ne && !S.pnl.some(x => x.id === ne.id)) S.pnl.push(ne);
       return ne;
     }
     if (dest.startsWith("g:")) {
       const cal = dest.slice(2);
-      return gCreate(cal, Object.assign({ calendarId: cal, summary: title }, gTimes(null, day, t1, t2, end || null)));
+      const ne = await gCreate(cal, Object.assign({ calendarId: cal, summary: title }, gTimes(null, day, t1, t2, end || null), rule ? { recurrence: [ruleStr(rule, !t1)] } : {}));
+      if (rule) gLoad(true); // o Google devolve a série; as ocorrências vêm na releitura
+      return ne;
     }
     const N = NDB[dest], P = N ? N.props[0] : SRC[dest].prop;
     const props = N ? Object.assign({ [N.title]: title }, N.done.k === "check" ? { [N.done.p]: done ? "__YES__" : "__NO__" } : { Status: done ? N.done.on : N.done.off })
       : dest === "devtask" ? { Name: title, Status: done ? "Done" : "Not started" } : { Name: title, Done: done ? "__YES__" : "__NO__" };
-    if (day) Object.assign(props, dateProps({ src: dest, prop: P }, day, t1, t2, end || null));
     if (extra) Object.assign(props, extra);
-    const res = await call(T_CREATE, { parent: { data_source_id: DS[dest] }, pages: [{ properties: props }] }, { cache: false });
+    // repetição no Notion: uma página por data (até 60)
+    const dates = rule && day ? ruleDates(rule, day) : [day];
+    const pages = dates.map(dd => ({ properties: Object.assign({}, props, dd ? dateProps({ src: dest, prop: P }, dd, t1, t2, end ? shift(dd, dayDiff(day, end)) : null) : {}) }));
+    const res = await call(T_CREATE, { parent: { data_source_id: DS[dest] }, pages }, { cache: false });
     try { await S.mcp.invalidate(NOTION, T_QUERY); } catch {}
     const p = payloadOf(res), url = p && Array.isArray(p.pages) && p.pages[0] ? p.pages[0].url : null;
     if (!url) return null;
+    if (dates.length > 1) p.pages.slice(1).forEach((pg, i) => { const dd = dates[i + 1]; if (!pg || !pg.url || !dd) return; const x = { key: dest + ":" + pageId(pg.url), id: pageId(pg.url), url: pg.url, src: dest, title, done: false, day: dd, raw: null, prop: P, row: Object.assign({}, extra || {}) }; applyLocal(x, dd, t1, t2, undefined, end ? shift(dd, dayDiff(day, end)) : null); S.ev.push(x); });
     if (dest === "workout" && day && window.painelAddSetsView && !/cardio|esteira|corrid|run\b|bike|bicic|el[ií]ptic|caminhad|futebol|soccer|remo|nata|escada|stair/i.test(title)) { try { await window.painelAddSetsView(url, day); } catch {} }
     const e = { key: dest + ":" + pageId(url), id: pageId(url), url, src: dest, title, done: !!done, day, raw: null, prop: P, row: Object.assign({}, extra || {}) };
     if (dest === "ptask" && extra && extra.Priority) e.meta = extra.Priority;
@@ -1185,7 +1399,8 @@
     return e;
   }
   async function createTask(f) {
-    const title = $("cn-title").value.trim(), dest = $("cn-dest").value, { day, t1, t2, end } = readWhen("cn"), app = $("cn-app")?.value || "";
+    const title = $("cn-title").value.trim(), dest = $("cn-dest").value, { day, t1, t2, end } = readWhen("cn"), app = $("cn-app")?.value || "", rule = readRep("cn");
+    if (rule && !day) { msg("cn-msg", "Para repetir, escolha o dia de início."); return; }
     if (end && end < day) { msg("cn-msg", "O término não pode ser antes do início."); return; }
     if (!title) { msg("cn-msg", "Escreva o título."); return; }
     if (!S.mcp && dest !== "pnl") { msg("cn-msg", errCopy({ code: "no_mcp" })); return; }
@@ -1202,10 +1417,11 @@
         try { await S.mcp.invalidate(NOTION, T_QUERY); } catch {}
         const p = payloadOf(res), url = p && Array.isArray(p.pages) && p.pages[0] ? p.pages[0].url : null;
         if (url) { ne = { key: "jtask:" + pageId(url), id: pageId(url), url, src: "jtask", title, done: false, day, raw: null, prop: SRC.jtask.prop, row: Object.assign({}, extra, { "Job Application Tracker": JSON.stringify([app]) }) }; if (day) { applyLocal(ne, day, t1, t2, undefined, end); S.ev.push(ne); } }
-      } else ne = await createIn(dest, title, day, t1, t2, false, extra, end);
+      } else ne = await createIn(dest, title, day, t1, t2, false, extra, end, rule);
       pref.lastDest = dest; savePref();
       closeSheet(); render(); notifyTabs();
-      if (ne && ne.id) pushUndo(`Criado em ${SRC[dest] ? SRC[dest].l : "Google Calendar"} · ${short(title)}`, () => removeEv(ne));
+      if (rule) toast(`Criado em ${SRC[dest] ? SRC[dest].l : "Google Calendar"} · ${ruleText(rule, day)}${DS[dest] && dest !== "pnl" ? ` (${ruleDates(rule, day).length} páginas)` : ""}`);
+      else if (ne && ne.id) pushUndo(`Criado em ${SRC[dest] ? SRC[dest].l : "Google Calendar"} · ${short(title)}`, () => removeEv(ne));
       else toast(`Criado em ${SRC[dest] ? SRC[dest].l : "Google Calendar"}`);
     } catch (err) { msg("cn-msg", err && err.g ? gErrCopy(err) : errCopy(err)); }
     finally { if (btn.isConnected) btn.disabled = false; }
@@ -1527,6 +1743,7 @@
     root.addEventListener("change", ev => {
       if (ev.target.id === "cn-dest") { $("cn-app-w").hidden = ev.target.value !== "jtask"; renderPropFields("cn", ev.target.value, null); }
       if (ev.target.id === "cn-allday" || ev.target.id === "cf-allday") syncWhen(ev.target.id.slice(0, 2));
+      if (/^(cn|cf)-(freq|endk|int|until|count|day|dest|allday)$/.test(ev.target.id)) syncRep(ev.target.id.slice(0, 2));
       if (ev.target.id === "cn-day" || ev.target.id === "cf-day") { const pf = ev.target.id.slice(0, 2), en = $(pf + "-end"); if (en) { en.min = ev.target.value; if (!en.value || en.value < ev.target.value) en.value = ev.target.value; } }
       if (ev.target.id === "cn-dest" || ev.target.id === "cf-cal") { const d = $(ev.target.id === "cn-dest" ? "cn-dot" : "cf-dot"), s = SRC[ev.target.value]; if (d && s) d.style.background = s.c; }
       if (ev.target.id === "cf-color") { const k = gKey(ev.target.dataset.cal); pref.sc[k] = ev.target.value; savePref(); if (SRC[k]) SRC[k].c = ev.target.value; render(); }
@@ -1540,25 +1757,46 @@
     matchMedia("(max-width: 760px)").addEventListener?.("change", () => render());
     { let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (document.getElementById("view-calendario").style.display !== "none") render(); }, 150); }); }
     root.addEventListener("submit", ev => { ev.preventDefault(); const f = ev.target; if (f.id === "cal-evf") saveEvForm(f); else if (f.id === "cal-newf") createTask(f); });
-    $("cal-sheet-box").addEventListener("click", ev => { const b = ev.target.closest("[data-del-ev]"); if (b) delEv(evBy(b.dataset.delEv), b); });
+    $("cal-sheet-box").addEventListener("click", ev => {
+      const b = ev.target.closest("[data-del-ev]"); if (b) { delEv(evBy(b.dataset.delEv), b); return; }
+      const ba = ev.target.closest("[data-del-all]"); if (ba) { delSeries(evBy(ba.dataset.delAll), ba); return; }
+      const sc = ev.target.closest("[data-scope]");
+      if (sc) { sc.parentNode.querySelectorAll("[data-scope]").forEach(x => x.setAttribute("aria-pressed", String(x === sc))); const w = $("cf-repw"); if (w) w.hidden = sc.dataset.scope !== "all"; const nt = document.querySelector("#cal-evf .cal-rep-note"); if (nt) nt.hidden = sc.dataset.scope === "all"; return; }
+      const wd = ev.target.closest("[data-wd]");
+      if (wd) { const on = wd.getAttribute("aria-pressed") === "true", box = wd.parentNode; if (on && box.querySelectorAll('[aria-pressed="true"]').length === 1) return; wd.setAttribute("aria-pressed", String(!on)); syncRep(wd.closest(".cal-rep").id.slice(0, 2)); }
+    });
     $("cal-sheet-box").addEventListener("change", ev => { if (ev.target.id === "cf-cal") { const e = evBy($("cal-evf")?.dataset.key || ""); const n = $("cf-cal-n"); if (n) n.hidden = !e || ev.target.value === e.src; const pp = $("cf-props"); if (pp && e) { const d = ev.target.value; pp.hidden = !DS[d]; if (DS[d]) renderPropFields("cf", d, e, d !== e.src); } const b = $("cal-evf")?.querySelector("[type=submit]"); if (b && e) b.textContent = ev.target.value === e.src ? "Salvar" : "Mover para " + (SRC[ev.target.value] ? SRC[ev.target.value].l : "outro calendário"); } });
     // item sob o cursor: Delete exclui (com desfazer)
     $("cal-body").addEventListener("mouseover", ev => { const el = ev.target.closest("[data-ev]"); S.hov = el ? el.dataset.ev : null; });
     $("cal-body").addEventListener("mouseleave", () => { S.hov = null; });
     document.addEventListener("click", ev => { if (ev.target.closest("#toast [data-undo]")) { $("toast").hidden = true; undoLast(); } });
+    // ---------- teclado (como no Notion Calendar) ----------
+    // seleção: o item sob o mouse ou o último aberto/selecionado pelo teclado (↑/↓); Delete, Enter e ⌘D agem nele
     document.addEventListener("keydown", ev => {
       if ($("view-calendario").style.display === "none") return;
-      const typing = /input|select|textarea/i.test(ev.target.tagName) || ev.target.isContentEditable;
-      if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "z" && !typing) { ev.preventDefault(); undoLast(); return; }
-      if ((ev.key === "Delete" || ev.key === "Backspace") && !typing && !ev.ctrlKey && !ev.metaKey) {
-        if (!$("cal-sheet").hidden) { const b = $("cal-sheet-box").querySelector(".cal-sh-del"); if (b) { ev.preventDefault(); b.click(); } return; }
-        const e = S.hov && evBy(S.hov); if (e && (e.gcal || DEL_KEY_OK.includes(e.src))) { ev.preventDefault(); delEv(e); } return;
+      const typing = /input|select|textarea/i.test(ev.target.tagName) || ev.target.isContentEditable, k = ev.key, kl = (k || "").toLowerCase(), mod = ev.ctrlKey || ev.metaKey;
+      const sheetOpen = !$("cal-sheet").hidden;
+      if (mod && !ev.shiftKey && !ev.altKey && kl === "z" && !typing) { ev.preventDefault(); undoLast(); return; }
+      // ⌘/Ctrl+Enter salva a folha aberta (criar ou editar), mesmo digitando
+      if (mod && k === "Enter" && sheetOpen) { const f = $("cal-evf") || $("cal-newf"); if (f) { ev.preventDefault(); f.requestSubmit(); } return; }
+      if (k === "Escape") { if (sheetOpen) { closeSheet(); return; } if ($("cal-keys") && !$("cal-keys").hidden) { $("cal-keys").hidden = true; return; } if (pref.mgr && window.matchMedia("(max-width: 900px)").matches) { setMgr(false); return; } if (S.sel) { S.sel = null; markSel(); } return; }
+      if (typing) return;
+      const cur = () => (S.hov && evBy(S.hov)) || (S.sel && evBy(S.sel)) || null;
+      if ((k === "Delete" || k === "Backspace") && !mod) {
+        if (sheetOpen) { const b = $("cal-sheet-box").querySelector(".cal-sh-del"); if (b) { ev.preventDefault(); b.click(); } return; }
+        const e = cur(); if (e && (e.gcal || e.pnl || DEL_KEY_OK.includes(e.src))) { ev.preventDefault(); delEv(e); S.sel = null; } return;
       }
-      if (ev.key === "Escape" && !$("cal-sheet").hidden) { closeSheet(); return; }
-      if (ev.key === "Escape" && pref.mgr && window.matchMedia("(max-width: 900px)").matches) { setMgr(false); return; }
-      if (/input|select|textarea/i.test(ev.target.tagName) || !$("cal-sheet").hidden) return;
-      if (ev.key === "ArrowLeft") nav(-1); else if (ev.key === "ArrowRight") nav(1); else if (ev.key.toLowerCase() === "t") nav(0);
-      else if (ev.key.toLowerCase() === "r") setSide(!$("cal-side").classList.contains("open")); else if (ev.key.toLowerCase() === "m") { pref.view = "month"; savePref(); render(); } else if (ev.key.toLowerCase() === "s") { pref.view = "week"; savePref(); render(); } else if (ev.key.toLowerCase() === "d") { pref.view = "day"; savePref(); render(); } else if (ev.key.toLowerCase() === "c") setMgr(!pref.mgr);
+      if (sheetOpen) return;
+      if (mod && kl === "d") { const e = cur(); if (e) { ev.preventDefault(); dupEv(e); } return; }
+      if (mod || ev.altKey) return;
+      if (k === "Enter") { const e = cur(); if (e) { ev.preventDefault(); openEv(e.key); } return; }
+      if (k === "ArrowDown" || k === "ArrowUp") { const els = [...$("cal-body").querySelectorAll("[data-ev]")].filter(x => x.offsetParent); if (!els.length) return; ev.preventDefault(); let i = els.findIndex(x => x.dataset.ev === S.sel); i = i < 0 ? 0 : (i + (k === "ArrowDown" ? 1 : -1) + els.length) % els.length; S.sel = els[i].dataset.ev; markSel(); els[i].scrollIntoView({ block: "nearest" }); return; }
+      if (k === "ArrowLeft" || kl === "j") nav(-1); else if (k === "ArrowRight" || kl === "k") nav(1); else if (kl === "t") nav(0);
+      else if (kl === "r") setSide(!$("cal-side").classList.contains("open"));
+      else if (kl === "m") { pref.view = "month"; savePref(); render(); } else if (kl === "s" || kl === "w") { pref.view = "week"; savePref(); render(); } else if (kl === "d") { pref.view = "day"; savePref(); render(); } else if (kl === "l" || kl === "a") { pref.view = "agenda"; savePref(); render(); }
+      else if (kl === "c") setMgr(!pref.mgr);
+      else if (kl === "n" || kl === "e") { ev.preventDefault(); openNew(pref.view === "month" ? todayISO() : S.cursor); }
+      else if (k === "?" || (ev.shiftKey && k === "/")) { ev.preventDefault(); keysHelp(); }
     });
     // zoom das horas (Semana/Dia): menos altura por hora = mais horas visíveis
     document.addEventListener("click", ev => { const z = ev.target.closest("[data-calzoom]"); if (!z) return; HPX = Math.max(22, Math.min(96, HPX + (+z.dataset.calzoom) * 8)); try { localStorage.setItem(HPX_KEY, HPX); } catch {} document.documentElement.style.setProperty("--hpx", HPX + "px"); render(); });
