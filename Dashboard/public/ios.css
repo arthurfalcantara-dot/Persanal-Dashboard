@@ -397,7 +397,7 @@ input.switch:checked::after { transform: translateX(20px); }
   header.page h1, .title-row h1 { padding-right: 48px; }
   /* barra inferior: Saúde · Finanças · Agenda · Self · Carreira (Configurações vai na engrenagem) */
   .tab[data-tab="saude"] { order: 1; } .tab[data-tab="financas"] { order: 2; } .tab[data-tab="agenda"] { order: 3; }
-  .tab[data-tab="self"] { order: 4; } .tab[data-tab="carreira"] { order: 5; } .tab[data-tab="leitura"] { order: 6; }
+  .tab[data-tab="self"] { order: 4; } .tab[data-tab="leitura"] { order: 6; }
   .tab-config { display: none !important; }
 }
 @media (min-width: 761px) { .tab-config { margin-top: 6px; } }

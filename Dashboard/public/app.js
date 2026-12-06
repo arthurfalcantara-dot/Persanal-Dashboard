@@ -44,20 +44,19 @@ applyIcon(); lookPaint();
 document.querySelectorAll("[data-act=out]").forEach(b => b.onclick = () => { try { Object.keys(localStorage).filter(k => k.startsWith("painel.snap")).forEach(k => localStorage.removeItem(k)); } catch {} auth.signOut(); });
 
 // ---------- navegação por abas (#hash) ----------
-const NAMES = { config: "Configurações", saude: "Saúde & corpo", financas: "Finanças", self: "Self Improvement", carreira: "Carreira", agenda: "Agenda", leitura: "Leitura" };
-const READY = { config: "view-inicio", saude: "view-saude", financas: "view-financas", self: "view-self", carreira: "view-carreira", agenda: "view-calendario", leitura: "view-leitura" };
+const NAMES = { config: "Configurações", saude: "Saúde & corpo", financas: "Finanças", self: "Self Improvement", agenda: "Agenda", leitura: "Leitura" };
+const READY = { config: "view-inicio", saude: "view-saude", financas: "view-financas", self: "view-self", agenda: "view-calendario", leitura: "view-leitura" };
 function route() {
   const tab = currentTab();
   document.querySelectorAll(".tab").forEach(t => { if (t.dataset.tab === tab) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current"); });
   const vid = READY[tab] || "view-other";
-  ["view-inicio", "view-saude", "view-financas", "view-self", "view-carreira", "view-calendario", "view-leitura", "view-other"].forEach(id => { $(id).style.display = id === vid ? "flex" : "none"; });
+  ["view-inicio", "view-saude", "view-financas", "view-self", "view-calendario", "view-leitura", "view-other"].forEach(id => { $(id).style.display = id === vid ? "flex" : "none"; });
   if (vid === "view-other") $("ph-title").textContent = NAMES[tab];
   document.title = NAMES[tab] + " · Painel";
   document.documentElement.classList.toggle("cal-fixed", tab === "agenda"); // Agenda: só o calendário rola
   if (tab === "saude") loadTab("saude").then(() => { window.dispatchEvent(new Event("painel:saude")); saudeMode(); });
   if (tab === "financas") loadTab("financas");
   if (tab === "agenda") loadTab("agenda").then(() => window.dispatchEvent(new Event("painel:calendario")));
-  if (tab === "carreira") loadTab("carreira").then(() => window.dispatchEvent(new Event("painel:carreira")));
   if (tab === "self") loadTab("self").then(() => window.dispatchEvent(new Event("painel:self")));
   if (tab === "leitura") loadTab("leitura").then(() => window.dispatchEvent(new Event("painel:leitura")));
   scrollTo(0, 0);
@@ -82,7 +81,7 @@ window.claude = { use: async cap => {
   if (cap === "sample") { try { return (await health()).anthropic ? sample : null; } catch { return null; } }
   return null;
 } };
-const TAB_JS = { financas: "/financas.js?v=5", self: "/self.js?v=4", carreira: "/carreira.js?v=4", agenda: "/calendario.js?v=27", saude: "/saude.js?v=10", leitura: "/leitura.js?v=1" }, tabP = {};
+const TAB_JS = { financas: "/financas.js?v=5", self: "/self.js?v=4", agenda: "/calendario.js?v=28", saude: "/saude.js?v=10", leitura: "/leitura.js?v=1" }, tabP = {};
 function loadTab(name) {
   return tabP[name] || (tabP[name] = new Promise((ok, bad) => {
     const s = document.createElement("script"); s.src = TAB_JS[name]; s.onload = ok; s.onerror = bad; document.body.appendChild(s);
@@ -133,8 +132,8 @@ async function refreshTab() {
   if (tab === "config") return Promise.all([checks(), workouts()]);
   if (tab === "saude") { const m = $("view-saude").dataset.mode; if (m === "treino" && window.painelTreino) return window.painelTreino.refresh(); if (m === "dieta" && window.painelDieta) return window.painelDieta.refresh(); return db.reloadAll(); }
   if (tab === "agenda") { const b = $("cal-refresh"); if (b) b.click(); return new Promise(r => setTimeout(r, 1500)); }
-  if (tab === "financas" || tab === "self" || tab === "carreira") {
-    const b = $({ financas: "refresh", self: "s-refresh", carreira: "c-refresh" }[tab]); if (!b || b.disabled) return;
+  if (tab === "financas" || tab === "self") {
+    const b = $({ financas: "refresh", self: "s-refresh" }[tab]); if (!b || b.disabled) return;
     b.click(); const t0 = Date.now();
     await new Promise(r => setTimeout(r, 120));
     while (b.disabled && Date.now() - t0 < 30000) await new Promise(r => setTimeout(r, 150));
