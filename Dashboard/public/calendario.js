@@ -1027,7 +1027,7 @@
     const canDel = !e.ro && !!e.id, canMove = !e.ro && !!e.id && (e.gcal || MOVE_FROM.includes(e.src));
     const gw = S.g.cals.filter(c => SRC[gKey(c.id)] && !SRC[gKey(c.id)].ro);
     const calSel = canMove ? `<label class="field wide">Calendário<span class="cal-dest"><i id="cf-dot" style="background:${SRC[e.src].c}"></i><select id="cf-cal">${destOpts(e.src)}</select></span></label><p class="c-mini" id="cf-cal-n" hidden>Ao salvar, o item é criado no calendário escolhido (título, dia, horário, status e as propriedades abaixo) e o original vai para a lixeira${e.gcal ? " (o evento do Google é excluído)" : e.pnl ? " (o evento do painel é excluído)" : " do Notion"}. Outras propriedades e o conteúdo da página não vão junto. Ctrl+Z desfaz.</p>` : "";
-    openSheet(`<div class="cal-sh-h" style="--c:${evC(e)}"><span class="cal-sh-src"><i></i>${esc(s.l)}</span>${canDel ? `<button type="button" class="btn ghost cal-sh-del" data-del-ev="${esc(e.key)}" title="Excluir (Delete)" aria-label="Excluir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5.5M14 11v5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` : ""}<button class="btn ghost" data-close-sheet>Fechar</button></div>
+    if (popMode()) openPop(e, { s, editable, titleEdit, st, en, canDel, canMove, calSel }); else openSheet(`<div class="cal-sh-h" style="--c:${evC(e)}"><span class="cal-sh-src"><i></i>${esc(s.l)}</span>${canDel ? `<button type="button" class="btn ghost cal-sh-del" data-del-ev="${esc(e.key)}" title="Excluir (Delete)" aria-label="Excluir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5.5M14 11v5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` : ""}<button class="btn ghost" data-close-sheet>Fechar</button></div>
       <form id="cal-evf" data-key="${esc(e.key)}" class="cal-form" style="--c:${evC(e)}">
         ${titleEdit ? `<label class="field wide">Título<input id="cf-title" value="${esc(e.title)}"></label>` : `<h3 class="cal-sh-t">${esc(e.title)}</h3>`}
         ${e.meta ? `<p class="c-mini">${esc(e.meta)}</p>` : ""}
@@ -1066,7 +1066,7 @@
   // último calendário escolhido (se ainda existir e aceitar escrita)
   // linha de data com a chave "Dia inteiro": sem horário e com a data final (vários dias); com horário, Início/Fim
   function whenFields(pfx, day, t1, t2, allDay, end, max) {
-    return `<div class="cal-when" data-pfx="${pfx}">
+    return `<div class="cal-when${allDay ? " ad" : ""}" data-pfx="${pfx}">
       <label class="cal-sw"><span>Dia inteiro</span><input type="checkbox" role="switch" id="${pfx}-allday"${allDay ? " checked" : ""}></label>
       <div class="cal-fr"><label class="field">${allDay ? "Início" : "Dia"}<input id="${pfx}-day" type="date" value="${day || ""}"${max ? ` max="${max}"` : ""}></label>
         <label class="field cal-endw"${allDay ? "" : " hidden"}>Término<input id="${pfx}-end" type="date" value="${end || day || ""}" min="${day || ""}"></label>
@@ -1075,9 +1075,10 @@
   }
   function syncWhen(pfx) {
     const on = $(pfx + "-allday")?.checked, box = $(pfx + "-allday")?.closest(".cal-when"); if (!box) return;
-    box.querySelectorAll(".cal-tw").forEach(el => { el.hidden = on; });
+    box.querySelectorAll(".cal-tw").forEach(el => { el.hidden = on; }); box.classList.toggle("ad", !!on);
+    const du = $(pfx + "-dur"); if (du) du.textContent = on ? "" : durTxt($(pfx + "-t1")?.value, $(pfx + "-t2")?.value);
     box.querySelector(".cal-endw").hidden = !on;
-    box.querySelector(`#${pfx}-day`).parentNode.firstChild.textContent = on ? "Início" : "Dia";
+    { const lb = box.querySelector(`#${pfx}-day`).parentNode; if (lb.tagName === "LABEL" && lb.firstChild && lb.firstChild.nodeType === 3) lb.firstChild.textContent = on ? "Início" : "Dia"; }
     const d = $(pfx + "-day").value, en = $(pfx + "-end"); en.min = d; if (!en.value || en.value < d) en.value = d;
     if (!on && !$(pfx + "-t1").value) { $(pfx + "-t1").value = "09:00"; $(pfx + "-t2").value = "10:00"; }
   }
@@ -1132,8 +1133,71 @@
     renderPropFields("cn", $("cn-dest").value, null);
     $("cn-app-w").hidden = $("cn-dest").value !== "jtask";
   }
-  function openSheet(html) { const sh = $("cal-sheet"); $("cal-sheet-box").innerHTML = html; sh.hidden = false; }
-  function closeSheet() { $("cal-sheet").hidden = true; $("cal-sheet-box").innerHTML = ""; }
+  function openSheet(html) { const sh = $("cal-sheet"), box = $("cal-sheet-box"); sh.classList.remove("pop"); box.removeAttribute("style"); box.innerHTML = html; sh.hidden = false; }
+  function closeSheet() { const sh = $("cal-sheet"); sh.hidden = true; sh.classList.remove("pop"); $("cal-sheet-box").innerHTML = ""; $("cal-sheet-box").removeAttribute("style"); }
+  // ---------- ficha em balão (computador), no formato do Notion Calendar ----------
+  const popMode = () => matchMedia("(min-width: 761px) and (pointer: fine)").matches;
+  const EVI = {
+    page: '<path d="M7 3.5h7l3.5 3.5v13H7z M14 3.5V7h3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+    cal: '<rect x="4" y="5.5" width="16" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 10h16M9 3.5v3.5M15 3.5v3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+    clock: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+    rep: '<path d="M5 12a7 7 0 0 1 12-4.9M19 5v3.5h-3.5M19 12a7 7 0 0 1-12 4.9M5 19v-3.5h3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+    pin: '<path d="M12 20s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5"/>',
+    text: '<path d="M5 7h14M5 11.5h14M5 16h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+    db: '<rect x="4" y="5" width="16" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 10h16M10 10v9" stroke="currentColor" stroke-width="1.5"/>',
+    trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+    ext: '<path d="M14 4.5h5.5V10M19.5 4.5 11 13M17 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  };
+  const ico = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${EVI[k]}</svg>`;
+  const prow = (k, html, cls = "") => `<div class="evp-row ${cls}"><span class="evp-ic">${k ? ico(k) : ""}</span><div class="evp-c">${html}</div></div>`;
+  const durTxt = (a, b) => { if (!a || !b) return ""; const m = toMin(b) - toMin(a); if (m <= 0) return ""; const h = Math.floor(m / 60), r = m % 60; return h ? `${h}h${r ? ` ${r}min` : ""}` : `${r}min`; };
+  function openPop(e, c) {
+    const s = c.s, notion = !e.gcal && !e.pnl, due = dueOf(e);
+    const propName = notion ? (e.prop || s.prop || "Data") : "Data";
+    const title = c.titleEdit ? `<input id="cf-title" class="evp-title" value="${esc(e.title)}" aria-label="Título">` : `<h3 class="evp-title">${esc(e.title)}</h3>`;
+    const when = c.editable ? (s.time ? whenFields("cf", e.day, c.st, c.en, !!e.allDay, e.endDay || e.day, due ? due.day : "") : `<div class="cal-fr"><label class="field">Dia<input id="cf-day" type="date" value="${e.day}"${due ? ` max="${due.day}"` : ""}></label></div>`)
+      : `<p class="evp-ro">${e.day.slice(8, 10)}/${e.day.slice(5, 7)}/${e.day.slice(0, 4)}${e.allDay ? "" : ` · ${c.st}${c.en ? "–" + c.en : ""}`}</p>`;
+    const rep = c.editable && s.time && (e.gcal || e.pnl) ? `<div id="cf-repw"${e.series || e.inst ? " hidden" : ""}>${e.series ? `<p class="c-mini">${window.painelSpin ? window.painelSpin("Lendo a repetição…") : "Lendo a repetição…"}</p>` : repFields("cf", e.inst ? (pnlMaster(e) || {}).rule || null : null, e.inst ? (pnlMaster(e) || {}).day || e.day : e.day)}</div>` : "";
+    const note = e.series || e.inst ? `<p class="c-mini cal-rep-note">${esc(e.inst ? ruleText((pnlMaster(e) || {}).rule, (pnlMaster(e) || {}).day) : "Evento que se repete no Google Calendar")}</p>` : "";
+    const scope = (e.series || e.inst) && c.editable ? `<div class="seg cal-scope" id="cf-scope" role="group" aria-label="Aplicar a"><button type="button" data-scope="one" aria-pressed="true">Só este</button><button type="button" data-scope="all" aria-pressed="false">Todos os eventos</button></div>` : "";
+    const canSave = c.editable || s.done || c.titleEdit || c.canMove || DS[e.src];
+    const extra = `${(e.src === "workout" || e.src === "run") && !e.done && e.day <= iso(new Date()) && window.painelOpenReg ? `<button type="button" class="btn ghost" data-reg-tr="${e.day}" data-reg-k="${e.src === "run" || /cardio|esteira|corrid|run\b|bike|bicic|el[ií]ptic|caminhad|futebol|soccer|remo|nata|escada|stair/i.test(e.title) ? "cardio" : "hevy"}">Registrar treino</button>` : ""}${s.jh ? `<a class="btn ghost" href="https://claude.ai/artifact/QEKzDNvMRZUiLUTMoWmjLr" target="_blank" rel="noopener">Job Hunt ↗</a>` : ""}${s.tab ? `<button type="button" class="btn ghost" data-gotab="${s.tab}">Ver na aba ${esc({ self: "Self Improvement", carreira: "Carreira", saude: "Saúde", financas: "Finanças" }[s.tab] || "")}</button>` : ""}${c.canDel && (e.series || e.inst) ? `<button type="button" class="btn ghost c-danger" data-del-all="${esc(e.key)}">Excluir todos</button>` : ""}`;
+    openSheet(`<div class="evp-h" style="--c:${evC(e)}"><span class="evp-kind">${notion ? "Página" : "Evento"}</span><span class="evp-tools">${c.canDel ? `<button type="button" class="evp-btn cal-sh-del" data-del-ev="${esc(e.key)}" title="${e.series || e.inst ? "Excluir este (Delete)" : "Excluir (Delete)"}" aria-label="Excluir">${ico("trash")}</button>` : ""}<button type="button" class="evp-btn" data-close-sheet title="Fechar (Esc)" aria-label="Fechar">${ico("x")}</button></span></div>
+      <form id="cal-evf" data-key="${esc(e.key)}" class="cal-form evp" style="--c:${evC(e)}">
+        ${prow(notion ? "page" : "", title, "evp-tt")}
+        ${e.meta && !e.gcal ? `<p class="c-mini evp-meta">${esc(e.meta)}</p>` : ""}
+        ${due ? `<p class="cal-due evp-meta">⚑ Entrega: <b>${esc(due.label)}</b>${due.from ? ` · ${esc(due.from)}` : ""}</p>` : ""}
+        <div class="evp-sec">
+          ${prow(notion ? "cal" : "clock", `<div class="evp-lbl">${esc(propName)} <span id="cf-dur" class="evp-dur">${e.allDay ? "" : durTxt(c.st, c.en)}</span></div>${scope}${when}`)}
+          ${rep ? prow("rep", rep + note) : note ? prow("rep", note) : ""}
+        </div>
+        ${e.gcal ? `<div class="evp-sec">${prow("pin", `<input id="cf-loc" class="evp-in" placeholder="Adicionar local" value="${esc(e.loc || "")}" aria-label="Local">`)}${prow("text", `<textarea id="cf-desc" class="evp-in" rows="2" placeholder="Descrição" aria-label="Descrição">${esc(e.desc || "")}</textarea>`)}</div>` : ""}
+        <div class="evp-sec">
+          ${prow("db", c.calSel || `<span class="evp-cal"><i style="background:${evC(e)}"></i>${esc(s.l)}</span>`, "evp-calrow")}
+          ${s.done ? prow("", `<label class="evp-check"><span>${notion ? "Concluída" : "Feito"}</span><input type="checkbox" id="cf-done"${e.done ? " checked" : ""}></label>`) : ""}
+          ${(!e.gcal && !e.ro && e.id && DS[e.src]) || c.canMove ? `<div class="cal-props evp-props" id="cf-props"${DS[e.src] ? "" : " hidden"}></div>` : ""}
+          ${e.gcal ? prow("", `<label class="evp-check"><span>Cor desta agenda</span><input type="color" id="cf-color" data-cal="${esc(e.cal)}" value="${esc(/^#/.test(s.c) ? s.c : "#039be5")}"></label>`) : ""}
+        </div>
+        ${extra ? `<div class="evp-extra">${extra}</div>` : ""}
+        <p class="c-msg" id="cf-msg" hidden></p>
+        <div class="evp-foot">${e.url ? `<a class="btn evp-open" href="${esc(e.url)}" target="_blank" rel="noopener">${e.gcal ? "Abrir no Google Calendar" : "Abrir no Notion"} ${ico("ext")}</a>` : ""}${canSave ? `<button class="btn primary" type="submit" title="Salvar (⌘/Ctrl+Enter)">Salvar</button>` : ""}</div>
+      </form>`);
+    $("cal-sheet").classList.add("pop");
+    placePop(e.key);
+  }
+  function placePop(key) {
+    const sh = $("cal-sheet"), box = $("cal-sheet-box"); if (!sh.classList.contains("pop")) return;
+    const el = key && document.querySelector(`#cal-body [data-ev="${CSS.escape(key)}"]`);
+    const r = el ? el.getBoundingClientRect() : null, W = box.offsetWidth, H = box.offsetHeight, m = 10;
+    let x, y;
+    if (r && r.width && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth) { x = r.right + m; if (x + W > innerWidth - m) x = r.left - W - m; if (x < m) x = Math.min(innerWidth - W - m, Math.max(m, r.left)); y = r.top - 14; }
+    else { x = (innerWidth - W) / 2; y = (innerHeight - H) / 3; }
+    x = Math.max(m, Math.min(innerWidth - W - m, x)); y = Math.max(m, Math.min(innerHeight - H - m, y));
+    box.style.left = Math.round(x) + "px"; box.style.top = Math.round(y) + "px"; box.dataset.key = key || "";
+  }
+  // o balão cresce quando as propriedades do Notion chegam: continua dentro da tela
+  try { new ResizeObserver(() => { const box = $("cal-sheet-box"); if (box && $("cal-sheet").classList.contains("pop")) { const H = box.offsetHeight, t = parseFloat(box.style.top) || 0; if (t + H > innerHeight - 10) box.style.top = Math.max(10, innerHeight - H - 10) + "px"; } }).observe($("cal-sheet-box")); } catch { /* sem ResizeObserver */ }
   const msg = (id, t, ok) => { const el = $(id); if (!el) return; el.textContent = t || ""; el.hidden = !t; el.classList.toggle("ok", !!ok); };
 
   // ---------- escrita ----------
@@ -1289,6 +1353,10 @@
     if (s.done && done !== e.done) Object.assign(props, doneProps(e, done));
     const xp = e.gcal || e.pnl ? { out: {}, old: {} } : readProps("cf", true);
     Object.assign(props, xp.out);
+    // local e descrição (Google)
+    const locNew = e.gcal && $("cf-loc") ? $("cf-loc").value.trim() : null, descNew = e.gcal && $("cf-desc") ? $("cf-desc").value : null;
+    if (locNew !== null && locNew !== (e.loc || "")) props.location = locNew;
+    if (descNew !== null && descNew !== (e.desc || "")) props.description = descNew;
     // tornar repetido (evento único do Google ou do painel)
     const newRule = !e.series && !e.inst && (e.gcal || e.pnl) ? readRep("cf") : null;
     if (newRule) {
@@ -1302,6 +1370,7 @@
       const dur = !e.allDay && e.start && e.end ? e.end - e.start : null;
       if (e.gcal) await gUpdate(e, props); else await update(e.id, props);
       if (newRule && e.gcal) gLoad(true);
+      if (props.location !== undefined) { e.loc = props.location; e.meta = clean(props.location); } if (props.description !== undefined) e.desc = props.description;
       if (title && title !== e.title) e.title = title;
       if (dateChanged) { if (day) { const span = endD === undefined && e.allDay && e.endDay ? e.endDay : endD; applyLocal(e, day, t1, t2, dur, span || null); } else S.ev = S.ev.filter(x => x !== e); }
       e.done = done;
@@ -1771,6 +1840,7 @@
     root.addEventListener("input", ev => {
       if (ev.target.classList.contains("cal-mg-col")) { const row = ev.target.closest(".cal-mg-row"); if (row) row.style.setProperty("--c", ev.target.value); }
       if (ev.target.id === "cal-mg-q") { S.mq = ev.target.value; renderMgr(); }
+      if ((ev.target.id === "cf-t1" || ev.target.id === "cf-t2") && $("cf-dur")) $("cf-dur").textContent = durTxt($("cf-t1").value, $("cf-t2").value);
     });
     root.addEventListener("change", ev => { if (ev.target.id === "cal-vsel") { const v = ev.target.value; if (v === "mgr") { setMgr(!pref.mgr); shortLabel(visRange()); return; } if (v === "side") { setSide(true); shortLabel(visRange()); return; } S.frac = 0; pref.view = v === "two" ? "week" : v; if (v === "two") pref.dias = 2; else if (v === "week") pref.dias = 3; savePref(); render(); } });
     matchMedia("(max-width: 760px)").addEventListener?.("change", () => render());

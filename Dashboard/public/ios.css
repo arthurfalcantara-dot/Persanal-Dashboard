@@ -1362,3 +1362,81 @@ html.cal-drawer #cal-add { display: none !important; }
 }
 .cal-tev.lifted, .cal-ev.lifted { z-index: 30; transform: scale(1.04); box-shadow: 0 10px 26px rgb(0 0 0 / .22), 0 0 0 2px var(--tint); transition: transform .16s cubic-bezier(.3, 1.4, .5, 1), box-shadow .16s ease; }
 @media (prefers-reduced-motion: reduce) { .cal-tev.lifted, .cal-ev.lifted { transform: none; transition: none; } }
+
+/* ---------- ficha do evento em balão (computador), no formato do Notion Calendar ---------- */
+.cal-sheet.pop { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; display: block; padding: 0; }
+.cal-sheet.pop > .cal-sheet-box { position: fixed; width: 340px; max-width: calc(100vw - 20px); max-height: calc(100vh - 20px); overflow: auto; margin: 0; padding: 0; gap: 0; border-radius: 12px; border: .5px solid color-mix(in srgb, var(--ink) 14%, transparent); background: var(--surface); box-shadow: 0 12px 40px rgb(0 0 0 / .18), 0 2px 8px rgb(0 0 0 / .08); font-size: 13px; animation: evp-in .14s ease-out; }
+@keyframes evp-in { from { opacity: 0; transform: scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .cal-sheet.pop > .cal-sheet-box { animation: none; } }
+.evp-h { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 6px 14px; background: var(--surface); }
+.evp-kind { font-size: 12px; font-weight: 600; color: var(--ink-3, var(--muted)); }
+.evp-tools { display: flex; gap: 2px; }
+.evp-btn { display: grid; place-items: center; width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-3, var(--muted)); cursor: pointer; }
+.evp-btn:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+.evp-btn.cal-sh-del:hover { color: var(--bad, #ff3b30); }
+.evp-btn svg, .evp-ic svg, .evp-open svg { width: 16px; height: 16px; }
+.cal-form.evp { display: flex; flex-direction: column; gap: 0; padding: 0 0 12px; }
+.evp-row { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; padding: 4px 14px; }
+.evp-ic { display: grid; place-items: center; height: 26px; color: var(--ink-3, var(--muted)); }
+.evp-c { min-width: 0; display: grid; gap: 6px; }
+.evp-tt .evp-ic { height: 34px; }
+:root body .evp-title { margin: 0; width: 100%; padding: 2px 0; border: 0; background: none; box-shadow: none; font-size: 19px; font-weight: 650; line-height: 1.3; color: var(--ink); min-height: 0; }
+:root body input.evp-title:focus { outline: none; box-shadow: inset 0 -1.5px 0 var(--c, var(--tint)); border-radius: 0; }
+.evp-meta { margin: 0 14px 0 44px; }
+.evp-sec { padding: 6px 0; border-top: .5px solid color-mix(in srgb, var(--ink) 10%, transparent); }
+.evp-sec:first-of-type { border-top: 0; }
+.evp-lbl { font-size: 12px; color: var(--ink-3, var(--muted)); line-height: 26px; }
+.evp-dur { margin-left: 4px; color: var(--ink-3, var(--muted)); opacity: .8; }
+.evp-ro { margin: 0; line-height: 26px; }
+/* campos compactos e sem moldura: aparecem como texto e ganham fundo ao passar o mouse */
+:root body .evp input:not([type=checkbox]):not([type=color]), :root body .evp select, :root body .evp textarea { min-height: 28px; padding: 3px 6px; border: 0; border-radius: 6px; background: transparent; box-shadow: none; font-size: 13px; color: var(--ink); }
+:root body .evp input:not([type=checkbox]):not([type=color]):hover, :root body .evp select:hover, :root body .evp textarea:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+:root body .evp input:not([type=checkbox]):not([type=color]):focus, :root body .evp select:focus, :root body .evp textarea:focus { background: color-mix(in srgb, var(--ink) 6%, transparent); outline: 1.5px solid color-mix(in srgb, var(--tint) 55%, transparent); }
+:root body .evp textarea { resize: vertical; width: 100%; line-height: 1.45; }
+.evp .evp-in { width: 100%; }
+/* data e hora: "09:00 → 10:30" na primeira linha, a data embaixo; dia inteiro: início → término lado a lado */
+.evp .cal-when { display: flex; flex-direction: column; gap: 4px; }
+.evp .cal-when .cal-fr { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 2px 0; }
+.evp .cal-when .field { font-size: 0; gap: 0; margin: 0; display: block; }
+.evp .cal-when .field input { font-size: 13px; width: auto; }
+.evp .cal-when .cal-tw:nth-of-type(3) { order: 1; }
+.evp .cal-when .cal-tw:nth-of-type(4) { order: 2; }
+.evp .cal-when .cal-tw:nth-of-type(3)::after { content: "→"; font-size: 13px; color: var(--ink-3, var(--muted)); margin: 0 2px; }
+.evp .cal-when .cal-tw:nth-of-type(3), .evp .cal-when.ad .field:first-child { display: flex; flex-direction: row; align-items: center; }
+:root body .evp .cal-when input[type=time], :root body .evp .cal-when input[type=date] { width: auto; min-width: 0; padding-right: 2px; }
+.evp .cal-when input::-webkit-calendar-picker-indicator { opacity: 0; width: 12px; margin-left: 0; cursor: pointer; }
+.evp .cal-when input:hover::-webkit-calendar-picker-indicator, .evp .cal-when input:focus::-webkit-calendar-picker-indicator { opacity: .5; }
+.evp .cal-when .field:first-child { order: 3; grid-column: 1 / -1; }
+.evp .cal-when.ad .cal-fr { grid-template-columns: auto auto 1fr; }
+.evp .cal-when.ad .field:first-child { order: 1; grid-column: auto; display: flex; align-items: center; }
+.evp .cal-when.ad .field:first-child::after { content: "→"; font-size: 13px; color: var(--ink-3, var(--muted)); margin: 0 2px; }
+.evp .cal-when.ad .cal-endw { order: 2; }
+.evp .cal-when .field[hidden] { display: none !important; }
+.evp .cal-sw { order: 2; min-height: 28px; padding: 0 6px; border-radius: 6px; background: none; font-size: 13px; font-weight: 400; color: var(--ink-2, var(--ink)); }
+:root body .evp .cal-sw input[type=checkbox] { width: 30px; height: 18px; margin: 0; }
+:root body .evp .cal-sw input[type=checkbox]::after { top: 2px; left: 2px; width: 14px; height: 14px; }
+:root body .evp .cal-sw input[type=checkbox]:checked::after { transform: translateX(12px); }
+.evp .cal-scope { font-size: 12px; }
+.evp .cal-rep .field, .evp-props .field, .evp-calrow .field { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; margin: 0; font-size: 12px; color: var(--ink-3, var(--muted)); }
+.evp .cal-rep .cal-fr { display: grid; gap: 4px; }
+.evp .cal-wdays button { min-height: 26px; font-size: 12px; }
+.evp .cal-rep-note { margin: 0; line-height: 26px; }
+.evp .cal-dest { display: flex; align-items: center; gap: 4px; }
+.evp .cal-dest i, .evp-cal i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.evp-cal { display: flex; align-items: center; gap: 8px; line-height: 26px; }
+.evp-calrow .field { grid-template-columns: 1fr; font-size: 0; }
+.evp-calrow .field .cal-dest select { font-size: 13px; }
+.evp-props { display: grid; gap: 2px; padding: 2px 14px 2px 44px; }
+.evp-props .field input, .evp-props .field select { width: 100%; }
+.evp-props .cal-pm { margin: 0; padding: 0; border: 0; font-size: 12px; }
+.evp-check { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; font-size: 13px; cursor: pointer; }
+.evp-check input[type=checkbox] { width: 16px; height: 16px; margin: 0; }
+.evp-check input[type=color] { width: 28px; height: 20px; padding: 0; border: 0; background: none; }
+.evp-extra { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 0; border-top: .5px solid color-mix(in srgb, var(--ink) 10%, transparent); }
+.evp-extra .btn { min-height: 28px; padding: 3px 10px; font-size: 12px; }
+.evp .c-msg { margin: 8px 14px 0; }
+.evp-foot { display: flex; gap: 6px; padding: 10px 14px 0; }
+.evp-foot .btn { min-height: 32px; padding: 5px 12px; font-size: 13px; border-radius: 8px; }
+.evp-open { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); border: .5px solid color-mix(in srgb, var(--ink) 12%, transparent); text-decoration: none; }
+.evp-open:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.evp-foot .btn.primary:only-child { flex: 1; }
