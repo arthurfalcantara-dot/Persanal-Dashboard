@@ -1435,9 +1435,18 @@
   // arrastar itens com o ponteiro (mouse, caneta ou dedo). Um item com horário segue o cursor pela grade, troca de dia
   // e de hora e pode ir para a seção "dia todo"; um chip (dia todo, mês) vira uma sombra que vai aonde o cursor for.
   // Perto das bordas a grade rola sozinha: para cima/baixo e para os dias vizinhos. Soltar salva direto.
+  // vibração curta: Android (vibrate) e iPhone com iOS 18+ (o "switch" nativo do Safari dá um toque háptico)
+  const haptic = (() => { let lab = null; return () => {
+    try { if (navigator.vibrate && navigator.vibrate(12)) return; } catch {}
+    try { if (!lab) { lab = document.createElement("label"); lab.setAttribute("aria-hidden", "true"); lab.style.cssText = "position:fixed;left:-200px;top:0;opacity:0;pointer-events:none"; const i = document.createElement("input"); i.type = "checkbox"; i.setAttribute("switch", ""); i.tabIndex = -1; lab.appendChild(i); document.body.appendChild(lab); } lab.click(); } catch {}
+  }; })();
   function bindDnD(root) {
     const EDGE = 44;
+    // toque: arrastar rola o calendário; segurar parado (HOLD ms) "levanta" o item e só então ele se move
+    const HOLD = 380, SLOP = 9;
     let D = null;
+    // depois de levantar o item, o dedo não rola mais a página/grade (iOS e Android respeitam preventDefault no touchmove)
+    root.addEventListener("touchmove", t => { if (D && D.touch && D.armed) t.preventDefault(); }, { passive: false });
     const hitAt = (x, y) => {
       const h = document.elementFromPoint(x, y); if (!h) return null;
       let c = h.closest("[data-day]");
@@ -1472,9 +1481,11 @@
       const tev = ev.target.closest(".cal-tev[data-move='1']"), chipEl = !tev && ev.target.closest(".cal-ev[data-drag]");
       if (!tev && !chipEl) return;
       const e = evBy((tev || chipEl).dataset.ev); if (!e) return;
-      ev.preventDefault(); // sem seleção de texto
+      const touch = ev.pointerType === "touch" || ev.pointerType === "pen";
+      if (!touch) ev.preventDefault(); // mouse: sem seleção de texto; toque: deixa a rolagem nativa acontecer
       const x0 = ev.clientX, y0 = ev.clientY, el = tev || chipEl;
-      D = { e, el, timed: !!tev, resize: tev && ev.target.closest("[data-rz]") ? ev.target.closest("[data-rz]").dataset.rz : null, moved: false, p: { x: x0, y: y0 }, drop: null, stickH: (root.querySelector(".cal-stick") || {}).offsetHeight || 0 };
+      D = { e, el, touch, armed: !touch, timed: !!tev, resize: tev && ev.target.closest("[data-rz]") ? ev.target.closest("[data-rz]").dataset.rz : null, moved: false, p: { x: x0, y: y0 }, drop: null, stickH: (root.querySelector(".cal-stick") || {}).offsetHeight || 0 };
+      if (touch) D.hold = setTimeout(() => { if (!D || D.el !== el || D.moved) return; D.armed = true; el.classList.add("lifted"); haptic(); }, HOLD);
       if (D.timed) {
         D.grab = y0 - el.getBoundingClientRect().top; D.col0 = el.closest(".cal-col"); D.target = D.col0;
         D.sMin = minsOf(e.start); D.dur = e.end ? Math.max(15, Math.round((e.end - e.start) / 60000)) : 60; D.ns = D.sMin; D.nd = D.dur;
@@ -1526,15 +1537,23 @@
         }
         D.raf = requestAnimationFrame(autoScroll);
       };
+      const quit = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); if (D) clearTimeout(D.hold); el.classList.remove("lifted"); D = null; };
       const mv = m => {
         if (!D) return;
         D.p = { x: m.clientX, y: m.clientY };
-        if (!D.moved) { if (Math.abs(m.clientX - x0) < 4 && Math.abs(m.clientY - y0) < 4) return; begin(); }
+        if (!D.moved) {
+          const far = Math.abs(m.clientX - x0) >= (D.touch ? SLOP : 4) || Math.abs(m.clientY - y0) >= (D.touch ? SLOP : 4);
+          if (!far) return;
+          if (!D.armed) { quit(); return; } // mexeu antes de segurar: é rolagem do calendário
+          begin();
+        }
         D.update();
       };
       const up = u => {
         window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
         const d = D; D = null; if (!d) return;
+        clearTimeout(d.hold); el.classList.remove("lifted");
+        if (d.touch && !d.moved) { if (!d.armed && u.type !== "pointercancel" && d.timed) { S.click = Date.now(); openEv(e.key); } else if (d.armed) S.click = Date.now(); return; } // toque curto abre; segurar e soltar parado não faz nada
         cancelAnimationFrame(d.raf); S.dragging = false; root.classList.remove("dnd");
         root.querySelectorAll(".pastdue, .nodrop").forEach(c => c.classList.remove("pastdue", "nodrop")); el.classList.remove("nodue");
         if (d.drop) d.drop.classList.remove("drop");
