@@ -439,7 +439,7 @@ function fillThumbs() {
 function renderLive() {
   const L = T.live, el = $("tr-live"); if (!L) return;
   if (!MEDIA || !(P() && P().xdb().state === 2)) { mediaLoad(() => P() && P().xdbLoad(fillThumbs)); }
-  const modo = L.modo, st = liveStats();
+  const modo = L.modo, st = liveStats(), b0 = el.querySelector(".tr-live-body"), sy = b0 ? b0.scrollTop : 0;
   el.innerHTML = `<div class="tr-live-top">
       ${modo === "live" ? `<button class="iconbtn" data-act="minimize" aria-label="Minimizar">⌄</button><span class="tr-elapsed" id="tr-elapsed">${dur((Date.now() - L.inicio) / 1000)}</span>
         <button class="gbtn round" data-act="rest-open" aria-label="Descanso"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2.5h6M5 5 3.5 6.5M19 5l1.5 1.5"/></svg></button>
@@ -455,7 +455,8 @@ function renderLive() {
       ${modo === "live" ? `<div class="tr-row2"><button class="gbtn big" data-act="rename">Renomear</button><button class="gbtn big danger" data-act="discard">Descartar treino</button></div>` : ""}
       ${modo === "edit" ? `<button class="gbtn big danger" data-act="delete-session">Apagar treino</button>` : ""}
       ${modo === "rotina" && L.id ? `<button class="gbtn big danger" data-act="delete-routine">Apagar rotina</button>` : ""}
-    </div>`;
+    </div>`;  // redesenhar não pode jogar a tela para o topo (marcar série, trocar tipo, etc.)
+  if (sy) { const b1 = el.querySelector(".tr-live-body"); if (b1) b1.scrollTop = sy; }
 }
 function exBlock(e, i, modo) {
   const cardio = e.grupo === "Cardio", rec = modo === "live" ? records(e.nome) : null;

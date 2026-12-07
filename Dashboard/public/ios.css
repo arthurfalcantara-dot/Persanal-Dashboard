@@ -1057,6 +1057,8 @@ html.cal-fixed #view-calendario .cal-wrap { align-items: stretch; }
 @media (max-width: 760px) {
   html.kb-open .tabs, html.kb-open .fab, html.kb-open #cal-add { display: none !important; }
   html.kb-open .modal { padding-bottom: var(--kb, 0px); }
+  html.kb-open .tr-sheet, html.kb-open .ft-sheet { padding-bottom: var(--kb, 0px); }
+  html.kb-open .tr-sheet[data-kind=picker] .tr-sheet-box { height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top, 0px) - 8px); border-radius: 22px 22px 0 0; }
   html.kb-open .modal-box, html.kb-open .tr-sheet-box, html.kb-open .ft-sheet-box { max-height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top, 0px) - 8px); }
 }
 
