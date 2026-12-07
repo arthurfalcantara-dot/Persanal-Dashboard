@@ -1442,3 +1442,8 @@ html.cal-drawer #cal-add { display: none !important; }
 .evp-open { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); border: .5px solid color-mix(in srgb, var(--ink) 12%, transparent); text-decoration: none; }
 .evp-open:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .evp-foot .btn.primary:only-child { flex: 1; }
+
+/* ===== Leitura: importar PDF ===== */
+.lt-pdfbtn { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.lt-pdfbtn svg { width: 18px; height: 18px; }
+#view-leitura.lt-drop { outline: 2px dashed var(--tint); outline-offset: -8px; border-radius: 22px; }

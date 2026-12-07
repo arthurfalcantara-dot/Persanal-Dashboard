@@ -99,6 +99,7 @@
     video: `<svg viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10.5 9.5v5l4-2.5z" fill="currentColor"/></svg>`,
     podcast: `<svg viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`,
     livro: `<svg viewBox="0 0 24 24"><path d="M12 7c-2-1.6-4.7-2-8-1.5v12.5c3.3-.5 6 0 8 1.5 2-1.5 4.7-2 8-1.5V5.5c-3.3-.5-6-.1-8 1.5zM12 7v12.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>`,
+    pdf: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8.5L18 7v13.5H6z M14.5 3.5V7H18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 12h6M9 15.5h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
     off: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5M5 7l3 3 3-3M3.5 12.5h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   };
   function render() {
@@ -110,7 +111,7 @@
   }
   const artRow = it => {
     const s = stOf(it.id), p = s.pos || 0, off = offline.has(it.id);
-    return `<button type="button" class="lt-row" data-lopen="${esc(it.id)}"><span class="lt-ic a">${ICON.artigo}</span><span class="lt-tx"><span class="lt-t">${esc(it.title)}</span><span class="lt-m">${esc([it.site, s.words ? `${mins(s.words)} min` : "", it.done ? "lido" : p > .02 ? `${Math.round(p * 100)}%` : ""].filter(Boolean).join(" · "))}${off ? `<span class="lt-off" title="Disponível offline">${ICON.off}</span>` : ""}</span>${p > .02 && !it.done ? `<span class="lt-bar"><i style="width:${Math.round(p * 100)}%"></i></span>` : ""}</span></button>`;
+    return `<button type="button" class="lt-row" data-lopen="${esc(it.id)}"><span class="lt-ic a">${ICON.artigo}</span><span class="lt-tx"><span class="lt-t">${esc(it.title)}</span><span class="lt-m">${esc([s.pdf ? "PDF" : it.site, s.words ? `${mins(s.words)} min` : "", it.done ? "lido" : p > .02 ? `${Math.round(p * 100)}%` : ""].filter(Boolean).join(" · "))}${off ? `<span class="lt-off" title="Disponível offline">${ICON.off}</span>` : ""}</span>${p > .02 && !it.done ? `<span class="lt-bar"><i style="width:${Math.round(p * 100)}%"></i></span>` : ""}</span></button>`;
   };
   const ytThumb = v => `https://i.ytimg.com/vi/${encodeURIComponent(v)}/mqdefault.jpg`;
   const vidRow = v => { const s = stOf("yt_" + v.vid), p = s.dur ? (s.pos || 0) / s.dur : 0; return `<button type="button" class="lt-vrow" data-lvid="${esc(v.vid)}"><span class="lt-thumb"><img loading="lazy" alt="" src="${ytThumb(v.vid)}">${s.dur ? `<span class="lt-dur">${hms(s.dur)}</span>` : ""}${p > .02 ? `<span class="lt-bar"><i style="width:${Math.round(p * 100)}%"></i></span>` : ""}</span><span class="lt-tx"><span class="lt-t">${esc(v.title || "Vídeo")}</span><span class="lt-m">${esc([v.channel, v.done ? "visto" : "", v.published ? when(v.published) : ""].filter(Boolean).join(" · "))}</span></span></button>`; };
@@ -187,7 +188,8 @@
     sheet(`<div class="lt-sh-h"><h3>Salvar</h3><button type="button" class="btn ghost" data-lclose>Fechar</button></div>
       <form id="lt-addf" class="lt-form"><label class="field wide">Link ou nome de um podcast<input id="lt-url" inputmode="url" autocomplete="off" placeholder="Cole um artigo, vídeo, canal, RSS… ou busque um podcast" required></label>
       <p class="hint" id="lt-kind">Artigos vão para a Reading List do Notion e ficam salvos para ler offline. Vídeos e canais do YouTube, e podcasts, ficam no painel.</p>
-      <div class="c-actions"><button class="btn primary" type="submit">Salvar</button></div><p class="c-msg" id="lt-msg" hidden></p><div id="lt-found"></div></form>`);
+      <div class="c-actions"><button class="btn primary" type="submit">Salvar</button><label class="btn ghost lt-pdfbtn">${ICON.pdf}Escolher PDF<input type="file" id="lt-pdf" accept="application/pdf,.pdf" hidden></label></div>
+      <p class="c-msg" id="lt-msg" hidden></p><div id="lt-found"></div></form>`);
     setTimeout(() => $("lt-url")?.focus(), 40);
     // colar do clipboard quando houver permissão (não pede: só tenta)
   }
@@ -215,10 +217,17 @@
   async function addArticle(url) {
     const a = await fetchVia(url, "article");
     const title = a.title || url, doc = { title, site: a.site || host(url), byline: a.byline || "", blocks: a.blocks || [], words: a.words || 0, image: a.image || "", link: a.url || url, at: Date.now() };
+    await saveDoc(doc);
+    toast(doc.blocks.length > 2 ? `Salvo para ler offline · ${mins(doc.words)} min` : "Salvo. A página não liberou o texto; ela abre no site.");
+  }
+  // cria o item (Reading List do Notion; sem Notion, no banco do painel) e guarda o texto
+  async function saveDoc(doc) {
+    const title = doc.title;
     let id = null;
     if (L.mcp) {
       try {
-        const res = payloadOf(await call(T_CREATE, { parent: { data_source_id: DS_LIST }, pages: [{ properties: { Name: title, Link: doc.link, Type: "Article", Status: "Ready to Start" } }] }, { cache: false }));
+        const props = { Name: title, Type: "Article", Status: "Ready to Start" }; if (doc.link) props.Link = doc.link;
+        const res = payloadOf(await call(T_CREATE, { parent: { data_source_id: DS_LIST }, pages: [{ properties: props }] }, { cache: false }));
         try { await L.mcp.invalidate(NOTION, T_QUERY); } catch {}
         const pg = res && res.pages && res.pages[0];
         if (pg) { id = pageId(pg.url || pg.id); L.list.unshift({ id, page: pg.url, title, link: doc.link, kind: "artigo", type: "Article", status: "Ready to Start", done: false, doing: false, site: doc.site, summary: "", added: new Date().toISOString() }); snapSave(); }
@@ -226,9 +235,86 @@
     }
     if (!id) { if (!L.db) throw { message: "Sem Notion e sem o banco do painel: não deu para salvar." }; const ref = await L.db.collection(P.art).add({ title, link: doc.link, site: doc.site, added: new Date().toISOString() }); id = ref.id; L.arts.unshift({ id, title, link: doc.link, site: doc.site, added: new Date().toISOString() }); }
     await keepText(id, doc);
-    setSt(id, { words: doc.words, pos: 0 });
+    setSt(id, Object.assign({ words: doc.words, pos: 0 }, doc.pdf ? { pdf: true } : {}));
     render();
-    toast(doc.blocks.length > 2 ? `Salvo para ler offline · ${mins(doc.words)} min` : "Salvo. A página não liberou o texto; ela abre no site.");
+    return id;
+  }
+  // ---------- PDF: texto extraído no aparelho (pdf.js, servido pelo próprio painel) ----------
+  let pdfjsP = null;
+  const pdfjs = () => pdfjsP || (pdfjsP = new Promise((ok, bad) => {
+    if (window.pdfjsLib) return ok(window.pdfjsLib);
+    const sc = document.createElement("script"); sc.src = "/vendor/pdfjs/pdf.min.js";
+    sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = "/vendor/pdfjs/pdf.worker.min.js"; ok(window.pdfjsLib); };
+    sc.onerror = () => { pdfjsP = null; bad({ message: "Não consegui carregar o leitor de PDF (sem conexão?)." }); };
+    document.head.appendChild(sc);
+  }));
+  async function pdfText(buf, onPage) {
+    const lib = await pdfjs(), pdf = await lib.getDocument({ data: buf }).promise;
+    let meta = {}; try { meta = (await pdf.getMetadata()).info || {}; } catch {}
+    const pages = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      onPage && onPage(n, pdf.numPages);
+      const pg = await pdf.getPage(n), tc = await pg.getTextContent();
+      const lines = []; let cur = null;
+      for (const it of tc.items) {
+        if (it.str === undefined) continue;
+        const y = it.transform[5], h = Math.abs(it.transform[3]) || it.height || 10;
+        if (!cur || Math.abs(y - cur.y) > h * .6) { if (cur && cur.x.trim()) lines.push(cur); cur = { y, h, x: "" }; }
+        if (it.str) { const gap = cur.x && !/\s$/.test(cur.x) && !/^\s/.test(it.str) && cur.end != null && it.transform[4] - cur.end > h * .15; cur.x += (gap ? " " : "") + it.str; cur.h = Math.max(cur.h, h); cur.end = it.transform[4] + (it.width || 0); }
+        if (it.hasEOL) { if (cur.x.trim()) lines.push(cur); cur = null; }
+      }
+      if (cur && cur.x.trim()) lines.push(cur);
+      pages.push(lines.map(l => ({ y: l.y, h: l.h, x: l.x.replace(/\s+/g, " ").trim() })));
+      pg.cleanup();
+    }
+    // cabeçalhos e rodapés que se repetem e números de página saem
+    const key = x => x.toLowerCase().replace(/\d+/g, "#");
+    const edge = (i, n) => i < 2 || i >= n - 2; // só as linhas do alto e do pé da página contam como cabeçalho/rodapé
+    const freq = {}; pages.forEach(ls => new Set(ls.filter((l, i) => edge(i, ls.length)).map(l => key(l.x))).forEach(k => { freq[k] = (freq[k] || 0) + 1; }));
+    const rep = k => pages.length >= 2 && freq[k] >= Math.max(2, Math.ceil(pages.length * .5));
+    const all = pages.flatMap(ls => ls.filter((l, i) => !/^[-–—\s]*\d{1,4}[-–—\s]*$/.test(l.x) && !/^(p[aá]g(ina)?|page)\.?\s*\d+(\s*(de|of)\s*\d+)?$/i.test(l.x) && !(edge(i, ls.length) && rep(key(l.x)) && l.x.length < 90)).map((l, i) => Object.assign(l, { first: i === 0 })));
+    const hs = all.map(l => l.h).sort((a, b) => a - b), body = hs[Math.floor(hs.length / 2)] || 10;
+    const blocks = []; let para = null, prev = null;
+    const flush = () => { if (para && para.x.trim()) blocks.push(para); para = null; };
+    for (const l of all) {
+      const head = l.h > body * 1.22 && l.x.length < 140;
+      const gap = prev && !l.first ? prev.y - l.y : 0, brk = !para || l.first ? !para || /[.!?:"”)]$/.test(para.x) && (l.h !== prev.h || /^[A-ZÀ-Ý0-9•\-–“"(]/.test(l.x)) : gap > Math.max(prev.h, l.h) * 1.75 || gap < 0;
+      if (head) { if (para && para.t === "h" && prev && prev.h === l.h && !l.first) { para.x += " " + l.x; prev = l; continue; } flush(); para = { t: "h", x: l.x }; prev = l; continue; }
+      if (para && para.t === "h") flush();
+      if (/^[•●▪◦\-–]\s+/.test(l.x)) { flush(); para = { t: "li", x: l.x.replace(/^[•●▪◦\-–]\s+/, "• ") }; prev = l; continue; }
+      if (brk || !para) { flush(); para = { t: "p", x: l.x }; }
+      else para.x = /[A-Za-zÀ-ÿ]-$/.test(para.x) && /^[a-zà-ÿ]/.test(l.x) ? para.x.slice(0, -1) + l.x : para.x + " " + l.x;
+      prev = l;
+    }
+    flush();
+    const words = blocks.reduce((n, b) => n + b.x.split(/\s+/).length, 0);
+    return { meta, blocks, words, pages: pdf.numPages };
+  }
+  async function addPdf(file) {
+    if (!file) return;
+    if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { toast("Esse arquivo não é PDF."); return; }
+    const say = t => { if ($("lt-msg")) msgEl(window.painelSpin ? window.painelSpin(t) : t, true); else toast(t); };
+    say("Lendo o PDF…");
+    try {
+      const buf = await file.arrayBuffer();
+      const r = await pdfText(buf.slice(0), (n, t) => say(`Lendo o PDF… página ${n} de ${t}`));
+      const base = file.name.replace(/\.pdf$/i, "").replace(/[_]+/g, " ").trim();
+      const mt = String(r.meta.Title || "").trim(), firstH = (r.blocks.find(b => b.t === "h") || {}).x;
+      const title = mt.length > 3 && !/^(untitled|microsoft word|sem t[ií]tulo)|\.(docx?|pdf|tex)$/i.test(mt) ? mt : firstH && firstH.length < 160 ? firstH : base || "PDF";
+      const doc = { title, site: "PDF", byline: String(r.meta.Author || "").trim(), blocks: r.blocks, words: r.words, image: "", link: "", pdf: true, file: file.name, pages: r.pages, at: Date.now() };
+      // o banco do painel guarda até ~900 KB de texto por item; acima disso fica só neste aparelho
+      const big = JSON.stringify(doc.blocks).length > 900000;
+      const id = await saveDoc(big ? Object.assign({}, doc, { blocks: [] }) : doc);
+      if (big) { await idb.set(id, doc); offline.add(id); }
+      await idb.set("pdf:" + id, new Blob([buf], { type: "application/pdf" }));
+      closeSheet(); render();
+      toast(r.blocks.length > 2 ? `PDF salvo · ${r.pages} pág. · ${mins(r.words)} min${big ? " (texto só neste aparelho)" : ""}` : "PDF salvo, mas ele não tem texto selecionável (é imagem escaneada). Abra o original no leitor.");
+    } catch (e) { const m = (e && e.message) || "Não consegui ler esse PDF."; if ($("lt-msg")) msgEl(esc(/password/i.test(m) ? "O PDF tem senha." : m)); else toast(m); }
+  }
+  async function openPdfFile(id) {
+    const b = await idb.get("pdf:" + id);
+    if (!b) { toast("O arquivo original ficou no aparelho onde o PDF foi salvo."); return; }
+    const u = URL.createObjectURL(b); window.open(u, "_blank", "noopener"); setTimeout(() => URL.revokeObjectURL(u), 60000);
   }
   async function keepText(id, doc) { await idb.set(id, doc); offline.add(id); if (L.db && doc.blocks.length) { try { await L.db.doc(`${P.txt}/${id}`).set(doc); } catch {} } }
   async function getText(it) {
@@ -259,11 +345,12 @@
     let d = null; try { d = await getText(it); } catch {}
     if (L.open !== id) return;
     const art = $("lt-art");
+    if ((!d || !d.blocks || d.blocks.length < 2) && (stOf(id).pdf || (d && d.pdf))) { art.innerHTML = `<p class="lt-kicker">PDF</p><h1>${esc(it.title)}</h1><p>Este PDF não tem texto selecionável (provavelmente é uma digitalização), então não dá para mostrá-lo no leitor.</p><p><button type="button" class="btn" data-lpdf="${esc(id)}">Abrir o PDF original</button></p>${readActions(it)}`; return; }
     if (!d || !d.blocks || d.blocks.length < 2) { art.innerHTML = `<h1>${esc(it.title)}</h1><p class="lt-meta">${esc(it.site)}</p><p>Não consegui o texto desta página (pode exigir login ou ser montada por JavaScript).</p><p><a class="btn" href="${esc(it.link || it.page)}" target="_blank" rel="noopener">Abrir no site ↗</a></p>${readActions(it)}`; return; }
     const B = d.blocks.slice(); if (B[0] && B[0].t === "h" && B[0].x.trim().toLowerCase() === String(d.title).trim().toLowerCase()) B.shift();
-    art.innerHTML = `<p class="lt-kicker">${esc(d.site || it.site)}</p><h1>${esc(d.title || it.title)}</h1><p class="lt-meta">${esc([d.byline, `${mins(d.words)} min de leitura`].filter(Boolean).join(" · "))}</p>`
+    art.innerHTML = `<p class="lt-kicker">${esc(d.pdf ? "PDF" : d.site || it.site)}</p><h1>${esc(d.title || it.title)}</h1><p class="lt-meta">${esc([d.byline, d.pages ? `${d.pages} páginas` : "", `${mins(d.words)} min de leitura`].filter(Boolean).join(" · "))}</p>`
       + B.map(b => b.t === "h" ? `<h2>${esc(b.x)}</h2>` : b.t === "li" ? `<p class="lt-li">${esc(b.x)}</p>` : b.t === "q" ? `<blockquote>${esc(b.x)}</blockquote>` : b.t === "pre" ? `<pre>${esc(b.x)}</pre>` : b.t === "img" ? (navigator.onLine ? `<figure><img loading="lazy" alt="${esc(b.alt)}" src="${esc(b.src)}" onerror="this.parentNode.remove()"></figure>` : "") : `<p>${esc(b.x)}</p>`).join("")
-      + `<p class="lt-src"><a href="${esc(d.link || it.link)}" target="_blank" rel="noopener">Original em ${esc(host(d.link || it.link))} ↗</a></p>${readActions(it)}`;
+      + (d.pdf ? `<p class="lt-src"><button type="button" class="linkbtn" data-lpdf="${esc(id)}">PDF original${d.file ? ` · ${esc(d.file)}` : ""} ↗</button></p>` : `<p class="lt-src"><a href="${esc(d.link || it.link)}" target="_blank" rel="noopener">Original em ${esc(host(d.link || it.link))} ↗</a></p>`) + readActions(it);
     setSt(id, { words: d.words });
     // volta para onde parou
     const s = stOf(id); requestAnimationFrame(() => { if (s.pos > .02 && s.pos < .98) rd.scrollTop = s.pos * (rd.scrollHeight - rd.clientHeight); progress(); });
@@ -415,6 +502,7 @@
     const sg = t.closest("[data-lseg]"); if (sg && (sg.closest("#view-leitura"))) { L.seg = sg.dataset.lseg; pref.seg = L.seg; savePref(); render(); scrollTo({ top: 0 }); return; }
     const af = t.closest("[data-laf]"); if (af) { L.af = af.dataset.laf; render(); return; }
     const op = t.closest("[data-lopen]"); if (op) { openReader(op.dataset.lopen); return; }
+    const pf = t.closest("[data-lpdf]"); if (pf) { openPdfFile(pf.dataset.lpdf); return; }
     if (t.closest("[data-lrclose]")) { closeReader(); return; }
     const fs = t.closest("[data-lfs]"); if (fs) { pref.size = Math.max(15, Math.min(26, pref.size + +fs.dataset.lfs)); savePref(); applyType(); return; }
     if (t.closest("[data-lfont]")) { pref.font = pref.font === "serif" ? "sans" : "serif"; savePref(); applyType(); t.closest("[data-lfont]").textContent = pref.font === "serif" ? "Aa" : "𝐀𝐚"; return; }
@@ -440,6 +528,12 @@
     if (e.target.id === "lt-addf") { e.preventDefault(); addSubmit(e.target); }
     if (e.target.id === "lt-bookf") { e.preventDefault(); const id = e.target.dataset.id, cur = +$("lt-bcur").value || 0, tot = +$("lt-btot").value || 0; saveBook(id, { "Current Page": cur, "Total Page": tot || null }, { cur, tot }); }
   });
+  document.addEventListener("change", e => { if (e.target.id === "lt-pdf" && e.target.files[0]) addPdf(e.target.files[0]); });
+  // arrastar um PDF para a aba Leitura
+  const hasFile = e => [...(e.dataTransfer?.types || [])].includes("Files");
+  document.addEventListener("dragover", e => { const v = e.target.closest && e.target.closest("#view-leitura, #lt-sheet"); if (!v || !hasFile(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; $("view-leitura")?.classList.add("lt-drop"); });
+  document.addEventListener("dragleave", e => { if (!e.relatedTarget || !e.relatedTarget.closest?.("#view-leitura, #lt-sheet")) $("view-leitura")?.classList.remove("lt-drop"); });
+  document.addEventListener("drop", e => { const v = e.target.closest && e.target.closest("#view-leitura, #lt-sheet"); $("view-leitura")?.classList.remove("lt-drop"); if (!v || !hasFile(e)) return; e.preventDefault(); const f = [...e.dataTransfer.files].find(x => /pdf$/i.test(x.type) || /\.pdf$/i.test(x.name)); if (f) addPdf(f); else toast("Solte um arquivo PDF."); });
   document.addEventListener("scroll", e => { if (e.target && e.target.id === "lt-reader") progress(); }, true);
   document.addEventListener("keydown", e => { if (e.key === "Escape" && L.open) closeReader(); });
   addEventListener("online", () => { if (L.started) { loadChannels(); loadPods(); } });
