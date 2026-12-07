@@ -108,11 +108,34 @@
     const body = $("lt-body"); if (!body) return;
     if (!L.loadedAt && L.loading && !items().length) { body.innerHTML = window.painelSkel ? window.painelSkel(5) : ""; return; }
     body.innerHTML = L.seg === "artigos" ? artigosHtml() : L.seg === "videos" ? videosHtml() : L.seg === "podcasts" ? podsHtml() : L.seg === "livros" ? livrosHtml() : filaHtml();
+    fillCardImgs();
   }
-  const artRow = it => {
-    const s = stOf(it.id), p = s.pos || 0, off = offline.has(it.id);
-    return `<button type="button" class="lt-row" data-lopen="${esc(it.id)}"><span class="lt-ic a">${ICON.artigo}</span><span class="lt-tx"><span class="lt-t">${esc(it.title)}</span><span class="lt-m">${esc([s.pdf ? "PDF" : it.site, s.words ? `${mins(s.words)} min` : "", it.done ? "lido" : p > .02 ? `${Math.round(p * 100)}%` : ""].filter(Boolean).join(" · "))}${off ? `<span class="lt-off" title="Disponível offline">${ICON.off}</span>` : ""}</span>${p > .02 && !it.done ? `<span class="lt-bar"><i style="width:${Math.round(p * 100)}%"></i></span>` : ""}</span></button>`;
+  // ---------- cards em baralho (tons pastel, título em serifa, imagem que some na cor) ----------
+  const PC = ["green", "pink", "blue", "peach", "lilac", "lemon"];
+  const pcOf = id => PC[parseInt(hash(id), 36) % PC.length];
+  const IC_EYE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+  const IC_CLK = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+  const pcard = ({ id, act, by, title, foot, pct, img, icon }) => `<button type="button" class="lt-pc pc-${pcOf(id)}" ${act}><span class="lt-pc-img" data-pcimg="${esc(id)}">${img ? `<img alt="" loading="lazy" src="${esc(img)}" onerror="this.remove()">` : ""}<span class="lt-pc-ic">${icon}</span></span><span class="lt-pc-by">${esc(by || "")}</span><span class="lt-pc-t">${esc(title)}</span><span class="lt-pc-f">${foot}</span>${pct > .02 && pct < 1 ? `<span class="lt-pc-bar"><i style="width:${Math.round(pct * 100)}%"></i></span>` : ""}</button>`;
+  const artCard = it => { const s = stOf(it.id), p = it.done ? 1 : s.pos || 0;
+    return pcard({ id: it.id, act: `data-lopen="${esc(it.id)}"`, by: s.pdf ? "PDF" : it.site, title: it.title, pct: p, img: s.img || "", icon: s.pdf ? ICON.pdf : ICON.artigo,
+      foot: `${s.words ? `<span>${IC_CLK}${mins(s.words)} min</span>` : ""}<span>${IC_EYE}${it.done ? "lido" : p > .02 ? Math.round(p * 100) + "%" : "novo"}</span>${offline.has(it.id) ? `<span title="Disponível offline">${ICON.off}</span>` : ""}` }); };
+  const bookPc = b => { const p = b.tot ? Math.min(1, b.cur / b.tot) : 0;
+    return pcard({ id: b.id, act: `data-lbook="${esc(b.id)}"`, by: b.author, title: b.title, pct: p, img: "", icon: ICON.livro,
+      foot: `${b.tot ? `<span>${ICON.livro}pág. ${b.cur} de ${b.tot}</span><span>${IC_EYE}${Math.round(p * 100)}%</span>` : `<span>${esc(b.status)}</span>`}` }); };
+  // baralho: fechado, os cards ficam empilhados (aparece a faixa de cima de cada um); aberto, em lista
+  L.decks = L.decks || {};
+  const deck = (key, list, card, open0) => {
+    if (!list.length) return "";
+    const open = L.decks[key] ?? open0, n = list.length;
+    return `<div class="lt-deck${open || n === 1 ? " open" : ""}" data-deck="${key}">${n > 1 ? `<button type="button" class="lt-deck-tg" data-ldeck="${key}" aria-expanded="${!!open}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${open ? "M6 9.5l6 6 6-6" : "M6 14.5l6-6 6 6"}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>${open ? "Recolher" : `Mostrar todos (${n})`}</button>` : ""}<div class="lt-deck-c">${(open ? list : list.slice(0, 6)).map((x, i) => card(x).replace('class="lt-pc ', `style="--i:${i}" class="lt-pc `)).join("")}</div></div>`;
   };
+  // imagem do artigo vem do texto salvo (IndexedDB); guarda no estado para os próximos desenhos
+  function fillCardImgs() {
+    document.querySelectorAll("#lt-body .lt-pc-img[data-pcimg]:not(:has(img))").forEach(el => {
+      const id = el.dataset.pcimg; if (!offline.has(id) || stOf(id).noimg) return;
+      idb.get(id).then(d => { if (d && d.image) { L.st[id] = Object.assign({}, L.st[id], { img: d.image }); if (el.isConnected && !el.querySelector("img")) el.insertAdjacentHTML("afterbegin", `<img alt="" src="${esc(d.image)}" onerror="this.remove()">`); } else L.st[id] = Object.assign({}, L.st[id], { noimg: 1 }); });
+    });
+  }
   const ytThumb = v => `https://i.ytimg.com/vi/${encodeURIComponent(v)}/mqdefault.jpg`;
   const vidRow = v => { const s = stOf("yt_" + v.vid), p = s.dur ? (s.pos || 0) / s.dur : 0; return `<button type="button" class="lt-vrow" data-lvid="${esc(v.vid)}"><span class="lt-thumb"><img loading="lazy" alt="" src="${ytThumb(v.vid)}">${s.dur ? `<span class="lt-dur">${hms(s.dur)}</span>` : ""}${p > .02 ? `<span class="lt-bar"><i style="width:${Math.round(p * 100)}%"></i></span>` : ""}</span><span class="lt-tx"><span class="lt-t">${esc(v.title || "Vídeo")}</span><span class="lt-m">${esc([v.channel, v.done ? "visto" : "", v.published ? when(v.published) : ""].filter(Boolean).join(" · "))}</span></span></button>`; };
   const epRow = (e, pod) => { const s = stOf("ep_" + hash(e.audio)), p = s.dur ? (s.pos || 0) / s.dur : 0; return `<button type="button" class="lt-row" data-lep="${esc(e.audio)}" data-lpod="${esc(pod.id)}"><span class="lt-ic p">${pod.image ? `<img alt="" loading="lazy" src="${esc(pod.image)}">` : ICON.podcast}</span><span class="lt-tx"><span class="lt-t">${esc(e.title)}</span><span class="lt-m">${esc([pod.title, when(e.date), e.dur ? hms(e.dur) : "", s.done ? "ouvido" : p > .02 ? `faltam ${hms((s.dur || 0) - (s.pos || 0))}` : ""].filter(Boolean).join(" · "))}</span>${p > .02 && !s.done ? `<span class="lt-bar"><i style="width:${Math.round(p * 100)}%"></i></span>` : ""}</span></button>`; };
@@ -135,7 +158,7 @@
     const stats = `<div class="lt-stats">${[["artigos", arts.length, arts.length === 1 ? "artigo" : "artigos", words ? `~${mins(words)} min` : ""], ["videos", vids.length, vids.length === 1 ? "vídeo" : "vídeos", ""], ["podcasts", eps.length, eps.length === 1 ? "episódio em curso" : "episódios em curso", ""], ["livros", reading.length, reading.length === 1 ? "livro lendo" : "livros lendo", ""]].map(([seg, n, l, x]) => `<button type="button" class="lt-stat" data-lseg="${seg}"><b>${n}</b><span>${l}${x ? ` · ${x}` : ""}</span></button>`).join("")}</div>`;
     const novos = channelVideos().filter(x => !L.vids.some(v => v.vid === x.vid)).slice(0, 4);
     return `${cont}${stats}
-      <section class="card lt-sec"><div class="card-head"><div><h3>Para ler</h3><p class="hint">Da sua Reading List no Notion e do que você salvou aqui. Toque para abrir no leitor.</p></div>${arts.length ? `<button type="button" class="btn ghost sm" data-ldl>Baixar para offline</button>` : ""}</div>${arts.length ? `<div class="lt-list">${arts.slice(0, 8).map(artRow).join("")}</div>${arts.length > 8 ? `<button type="button" class="linkbtn" data-lseg="artigos">Ver todos (${arts.length})</button>` : ""}` : `<p class="empty">Nada na fila. Use <b>+ Salvar</b> para guardar um link.</p>`}</section>
+      <section class="card lt-sec"><div class="card-head"><div><h3>Para ler</h3><p class="hint">Da sua Reading List no Notion e do que você salvou aqui. Toque para abrir no leitor.</p></div>${arts.length ? `<button type="button" class="btn ghost sm" data-ldl>Baixar para offline</button>` : ""}</div>${arts.length ? `${deck("fila", arts.slice(0, 8), artCard, false)}${arts.length > 8 ? `<button type="button" class="linkbtn" data-lseg="artigos">Ver todos (${arts.length})</button>` : ""}` : `<p class="empty">Nada na fila. Use <b>+ Salvar</b> para guardar um link.</p>`}</section>
       ${vids.length ? `<section class="card lt-sec"><div class="card-head"><div><h3>Assistir depois</h3></div></div><div class="lt-vlist">${vids.slice(0, 4).map(vidRow).join("")}</div></section>` : ""}
       ${novos.length ? `<section class="card lt-sec"><div class="card-head"><div><h3>Novos dos seus canais</h3><p class="hint">Só dos canais que você segue, em ordem de publicação. Nada de recomendação.</p></div></div><div class="lt-vlist">${novos.map(vidRow).join("")}</div></section>` : ""}
       ${reading.length ? `<section class="card lt-sec"><div class="card-head"><div><h3>Lendo agora</h3></div></div><div class="lt-books">${reading.map(bookCard).join("")}</div></section>` : ""}`;
@@ -145,7 +168,7 @@
     const list = all.filter(i => f === "fila" ? !i.done : f === "lidos" ? i.done : true).sort((a, b) => (b.doing - a.doing) || String(b.added).localeCompare(String(a.added)));
     const tela = items().filter(i => i.kind === "tela" && !i.done);
     return `<section class="card lt-sec"><div class="card-head"><div><h3>Artigos</h3><p class="hint">${all.filter(i => !i.done).length} na fila · ${all.filter(i => i.done).length} lidos · ${all.filter(i => offline.has(i.id)).length} offline</p></div><div class="seg" role="group">${[["fila", "Fila"], ["lidos", "Lidos"], ["todos", "Todos"]].map(([k, l]) => `<button type="button" data-laf="${k}" aria-pressed="${f === k}">${l}</button>`).join("")}</div></div>
-      ${list.length ? `<div class="lt-list">${list.map(artRow).join("")}</div>` : `<p class="empty">Nada aqui.</p>`}</section>
+      ${list.length ? deck("art", list, artCard, true) : `<p class="empty">Nada aqui.</p>`}</section>
       ${tela.length ? `<section class="card lt-sec"><div class="card-head"><div><h3>Filmes e séries</h3><p class="hint">Da Reading List (tipo Film/TV Series).</p></div></div><div class="lt-list">${tela.map(i => `<a class="lt-row" href="${esc(i.page)}" target="_blank" rel="noopener"><span class="lt-ic v">${ICON.video}</span><span class="lt-tx"><span class="lt-t">${esc(i.title)}</span><span class="lt-m">${esc([i.type, i.site].filter(Boolean).join(" · "))}</span></span></a>`).join("")}</div></section>` : ""}`;
   }
   function videosHtml() {
@@ -169,8 +192,8 @@
   function livrosHtml() {
     const y = String(new Date().getFullYear()), reading = L.books.filter(b => b.reading), next = L.books.filter(b => b.status === "To Read"), backlog = L.books.filter(b => b.status === "Backlog"), readY = L.books.filter(b => b.done && String(b.completed || "").startsWith(y));
     return `<div class="lt-stats"><div class="lt-stat"><b>${reading.length}</b><span>lendo</span></div><div class="lt-stat"><b>${readY.length}</b><span>lidos em ${y}</span></div><div class="lt-stat"><b>${next.length}</b><span>próximos</span></div></div>
-      <section class="card lt-sec"><div class="card-head"><div><h3>Lendo agora</h3><p class="hint">Do Book Tracker no Notion. Toque para atualizar a página em que você está.</p></div></div>${reading.length ? `<div class="lt-books">${reading.map(bookCard).join("")}</div>` : `<p class="empty">Nenhum livro com status Reading.</p>`}</section>
-      ${next.length ? `<section class="card lt-sec"><div class="card-head"><div><h3>Próximos</h3></div></div><div class="lt-books">${next.map(bookCard).join("")}</div></section>` : ""}
+      <section class="card lt-sec"><div class="card-head"><div><h3>Lendo agora</h3><p class="hint">Do Book Tracker no Notion. Toque para atualizar a página em que você está.</p></div></div>${reading.length ? deck("lendo", reading, bookPc, false) : `<p class="empty">Nenhum livro com status Reading.</p>`}</section>
+      ${next.length ? `<section class="card lt-sec"><div class="card-head"><div><h3>Próximos</h3></div></div>${deck("prox", next, bookPc, false)}</section>` : ""}
       ${readY.length ? `<section class="card lt-sec"><div class="card-head"><div><h3>Lidos em ${y}</h3></div></div><div class="lt-books">${readY.map(bookCard).join("")}</div></section>` : ""}
       ${backlog.length ? `<details class="card lt-sec"><summary><b>Backlog</b> · ${backlog.length}</summary><div class="lt-books">${backlog.map(bookCard).join("")}</div></details>` : ""}`;
   }
@@ -235,7 +258,7 @@
     }
     if (!id) { if (!L.db) throw { message: "Sem Notion e sem o banco do painel: não deu para salvar." }; const ref = await L.db.collection(P.art).add({ title, link: doc.link, site: doc.site, added: new Date().toISOString() }); id = ref.id; L.arts.unshift({ id, title, link: doc.link, site: doc.site, added: new Date().toISOString() }); }
     await keepText(id, doc);
-    setSt(id, Object.assign({ words: doc.words, pos: 0 }, doc.pdf ? { pdf: true } : {}));
+    setSt(id, Object.assign({ words: doc.words, pos: 0 }, doc.pdf ? { pdf: true } : {}, doc.image ? { img: doc.image } : {}));
     render();
     return id;
   }
@@ -500,7 +523,9 @@
     if (t.closest("[data-lclose]")) { stopVideo(); closeSheet(); return; }
     if (t.closest("#lt-add")) { openAdd(); return; }
     const sg = t.closest("[data-lseg]"); if (sg && (sg.closest("#view-leitura"))) { L.seg = sg.dataset.lseg; pref.seg = L.seg; savePref(); render(); scrollTo({ top: 0 }); return; }
+    const dk = t.closest("[data-ldeck]"); if (dk) { const k = dk.dataset.ldeck, el = dk.closest(".lt-deck"); L.decks[k] = !(L.decks[k] ?? el.classList.contains("open")); render(); return; }
     const af = t.closest("[data-laf]"); if (af) { L.af = af.dataset.laf; render(); return; }
+    const pk = t.closest(".lt-deck:not(.open) .lt-pc:not(:last-child)"); if (pk) { const el = pk.closest(".lt-deck"); L.decks[el.dataset.deck] = true; render(); return; } // faixa de um card empilhado: abre o baralho
     const op = t.closest("[data-lopen]"); if (op) { openReader(op.dataset.lopen); return; }
     const pf = t.closest("[data-lpdf]"); if (pf) { openPdfFile(pf.dataset.lpdf); return; }
     if (t.closest("[data-lrclose]")) { closeReader(); return; }

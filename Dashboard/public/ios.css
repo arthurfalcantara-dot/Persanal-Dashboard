@@ -1447,3 +1447,34 @@ html.cal-drawer #cal-add { display: none !important; }
 .lt-pdfbtn { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .lt-pdfbtn svg { width: 18px; height: 18px; }
 #view-leitura.lt-drop { outline: 2px dashed var(--tint); outline-offset: -8px; border-radius: 22px; }
+
+/* ===== Leitura: cards em baralho (tons pastel, título em serifa, imagem que some na cor) ===== */
+.lt-deck { --pc-h: 188px; --peek: 40px; display: grid; gap: 10px; }
+.lt-deck-tg { all: unset; box-sizing: border-box; justify-self: center; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 18px; border-radius: 12px; background: #1d1d1f; color: #fff; font: 600 14px var(--text, system-ui); cursor: pointer; position: relative; z-index: 20; width: min(100%, 300px); justify-content: center; }
+.lt-deck-tg svg { width: 16px; height: 16px; }
+.lt-deck-tg:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+.lt-deck-c { display: flex; flex-direction: column; gap: 10px; }
+.lt-deck:not(.open) .lt-deck-c { gap: 0; margin-top: -14px; }
+.lt-deck:not(.open) .lt-pc + .lt-pc { margin-top: calc(var(--peek) - var(--pc-h)); }
+.lt-deck:not(.open) .lt-pc { box-shadow: 0 -2px 10px rgb(0 0 0 / .12); }
+.lt-deck:not(.open) .lt-pc:not(:last-child) .lt-pc-t, .lt-deck:not(.open) .lt-pc:not(:last-child) .lt-pc-f { visibility: hidden; }
+.lt-pc { all: unset; box-sizing: border-box; position: relative; display: grid; grid-template-columns: 40% 1fr; grid-template-rows: auto 1fr auto; height: var(--pc-h); border-radius: 18px; overflow: hidden; cursor: pointer; background: var(--pc); color: #1c1c1e; transition: margin .35s cubic-bezier(.2, .9, .3, 1), transform .15s ease; }
+.lt-pc:active { transform: scale(.985); }
+.lt-pc:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+.lt-pc-img { grid-row: 1 / -1; grid-column: 1; position: relative; overflow: hidden; background: var(--pc); isolation: isolate; display: grid; place-items: center; -webkit-mask-image: linear-gradient(90deg, #000 45%, transparent 98%); mask-image: linear-gradient(90deg, #000 45%, transparent 98%); }
+.lt-pc-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) contrast(1.15); mix-blend-mode: multiply; opacity: .9; }
+.lt-pc-img img + .lt-pc-ic { display: none; }
+.lt-pc-ic { width: 54px; height: 54px; color: color-mix(in srgb, #1c1c1e 35%, var(--pc)); }
+.lt-pc-ic svg { width: 100%; height: 100%; }
+.lt-pc-by { grid-column: 2; padding: 11px 14px 0 4px; font: 500 12.5px var(--text, system-ui); color: color-mix(in srgb, #1c1c1e 62%, var(--pc)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lt-pc-t { grid-column: 2; align-self: center; padding: 4px 14px 4px 4px; font: 600 clamp(22px, 6.4vw, 28px)/1.08 "Iowan Old Style", "New York", "Charter", Georgia, serif; letter-spacing: -.01em; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.lt-pc-f { grid-column: 2; display: flex; gap: 14px; align-items: center; padding: 0 14px 12px 4px; font: 500 12.5px var(--text, system-ui); color: color-mix(in srgb, #1c1c1e 75%, var(--pc)); }
+.lt-pc-f span { display: inline-flex; align-items: center; gap: 4px; }
+.lt-pc-f svg { width: 15px; height: 15px; }
+.lt-pc-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: color-mix(in srgb, #1c1c1e 10%, transparent); }
+.lt-pc-bar i { display: block; height: 100%; background: color-mix(in srgb, #1c1c1e 55%, var(--pc)); }
+.pc-green { --pc: #b9e59b; } .pc-pink { --pc: #eeaee0; } .pc-blue { --pc: #a9dcea; } .pc-peach { --pc: #f5c4a3; } .pc-lilac { --pc: #cbbdf2; } .pc-lemon { --pc: #ece49a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lt-pc { filter: saturate(.85) brightness(.88); } }
+:root[data-theme="dark"] .lt-pc { filter: saturate(.85) brightness(.88); }
+@media (min-width: 761px) { .lt-deck { --pc-h: 200px; } .lt-deck.open .lt-deck-c { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); } .lt-pc-t { font-size: 24px; } }
+@media (prefers-reduced-motion: reduce) { .lt-pc { transition: none; } }

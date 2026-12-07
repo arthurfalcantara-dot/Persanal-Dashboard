@@ -81,7 +81,7 @@ window.claude = { use: async cap => {
   if (cap === "sample") { try { return (await health()).anthropic ? sample : null; } catch { return null; } }
   return null;
 } };
-const TAB_JS = { financas: "/financas.js?v=5", self: "/self.js?v=4", agenda: "/calendario.js?v=30", saude: "/saude.js?v=10", leitura: "/leitura.js?v=2" }, tabP = {};
+const TAB_JS = { financas: "/financas.js?v=5", self: "/self.js?v=4", agenda: "/calendario.js?v=30", saude: "/saude.js?v=10", leitura: "/leitura.js?v=3" }, tabP = {};
 function loadTab(name) {
   return tabP[name] || (tabP[name] = new Promise((ok, bad) => {
     const s = document.createElement("script"); s.src = TAB_JS[name]; s.onload = ok; s.onerror = bad; document.body.appendChild(s);
