@@ -54,7 +54,7 @@
     acad:    { l: "Oportunidades acadêmicas", c: "var(--n-pink)", tab: null, jh: true, prop: "Prazo", time: false, done: null },
     goal:    { l: "Prazos de metas", c: "var(--n-pink)", tab: "self", prop: null, time: false, done: null },
     habit:   { l: "Hábitos", c: "var(--n-yellow)", tab: "self", prop: null, time: false, done: "habit" },
-    treino:  { l: "Treinos do painel", c: "var(--n-purple)", tab: "saude", prop: null, time: false, done: null },
+    treino:  { l: "Treinos do painel", c: "var(--n-purple)", tab: "saude", prop: null, time: true, done: null },
     fin:     { l: "Finanças agendadas", c: "var(--exp)", tab: "financas", prop: "Date", time: false, done: null },
   };
   const N_ORDER = ["ptask", "devtask", "proj", "ineuEv", "ineuTk", "assign", "stask", "read", "jtask", "prazo", "workout", "run"];
@@ -532,7 +532,7 @@
     const nEv = S.ev.filter(e => (e.src === "workout" || e.src === "run") && e.day === day);
     const dup = s => s.notionId ? S.ev.some(e => e.id === s.notionId) : nEv.some(e => { const ec = e.src === "run" || CRX.test(e.title), sc = !s.forca; if (ec !== sc) return false; if (e.allDay || !e.start || !s.inicio || s.inicio.length < 16 || (s.titulo && e.title.trim().toLowerCase() === String(s.titulo).trim().toLowerCase())) return true; const [h, m] = s.inicio.slice(11, 16).split(":").map(Number); return Math.abs(h * 60 + m - minsOf(e.start)) <= 180; });
     const ss = S.sess.filter(s => s.data === day && !dup(s));
-    if (ss.length) return ss.map(s => ({ key: "treino:" + s.id, src: "treino", day, allDay: !s.inicio || s.inicio.length < 16, start: s.inicio && s.inicio.length >= 16 ? new Date(s.inicio) : null, title: s.titulo || (s.forca ? "Musculação" : "Cardio"), meta: [s.duracaoMin ? `${s.duracaoMin} min` : "", s.cardio?.km ? `${String(s.cardio.km).replace(".", ",")} km` : ""].filter(Boolean).join(" · ") || "Treino registrado", done: true, ro: true }))
+    if (ss.length) return ss.map(s => ({ key: "treino:" + s.id, trs: s.id, src: "treino", day, allDay: !s.inicio || s.inicio.length < 16, start: s.inicio && s.inicio.length >= 16 ? new Date(s.inicio) : null, title: s.titulo || (s.forca ? "Musculação" : "Cardio"), meta: [s.duracaoMin ? `${s.duracaoMin} min` : "", s.cardio?.km ? `${String(s.cardio.km).replace(".", ",")} km` : ""].filter(Boolean).join(" · ") || "Treino registrado", done: true }))
       .map(e => e.start ? Object.assign(e, { end: new Date(e.start.getTime() + (Number(e.meta.match(/(\d+) min/)?.[1]) || 60) * 60000) }) : e);
     if (!S.hcfg || day < todayISO()) return [];
     const cfg = S.hcfg, mkk = iso(monday(parseISO(day)));
@@ -623,7 +623,7 @@
   const evC = e => e && e.src === "workout" && CARDIO_RX.test(e.title || "") ? SRC.run.c : e && e.src === "fin" && e.inc ? "var(--inc)" : SRC[e.src].c; // receitas agendadas no verde de receita
   const chip = (e, compact) => {
     const s = SRC[e.src], time = !e.allDay && e.start ? (e.cont ? "↳" : hm(e.start)) : "";
-    const drag = !e.ro && !e.cont && s.prop !== null && !S.busy.has(e.key);
+    const drag = !e.ro && !e.cont && (s.prop !== null || e.trs) && !S.busy.has(e.key);
     return `<div class="cal-ev${e.done ? " done" : ""}${s.done && !e.done && e.day < todayISO() ? " late" : ""}${e.plan ? " plan" : ""}${e.allDay ? " ad" : ""}${S.busy.has(e.key) ? " busy" : ""}${e.src === "fin" && e.inc ? " inc" : ""}" style="--c:${evC(e)}" data-ev="${esc(e.key)}"${drag ? ' data-drag="1"' : ""} title="${esc([e.title, s.l, e.meta].filter(Boolean).join(" · "))}">${(s.done || (s.done === "n" && NDB[e.src] && NDB[e.src].done)) && !e.ro ? `<button type="button" class="cal-ck" data-ck="${esc(e.key)}" aria-label="${e.done ? "Reabrir" : "Concluir"} ${esc(e.title)}">${CHECK}</button>` : `<i class="dot"></i>`}<span>${esc(e.title)}${pj(e) ? " " + pj(e) : ""}</span>${time ? `<b class="t">${time}</b>` : ""}</div>`;
   };
   const habitChip = (day, list) => { const d = list.filter(h => h.done).length; return `<div class="cal-ev hab${d === list.length ? " done" : ""}" style="--c:${SRC.habit.c}" data-habday="${day}" title="Hábitos de ${day.slice(8, 10)}/${day.slice(5, 7)}"><i class="dot"></i><span>Hábitos ${d}/${list.length}</span></div>`; };
@@ -717,7 +717,7 @@
 
 
       const nl = day === t && minsOf(now) >= H0 * 60 ? `<div class="cal-now" style="top:${(minsOf(now) - H0 * 60) / 60 * HPX}px"></div>` : "";
-      return `<div class="cal-col${day === t ? " today" : ""}" data-day="${day}" data-slot="1">${evs.map(x => { const e = x.e, s = SRC[e.src]; const top = (x.s - H0 * 60) / 60 * HPX, ht = Math.max(18, (x.f - x.s) / 60 * HPX - 2); const hc = (s.done || (s.done === "n" && NDB[e.src] && NDB[e.src].done)) && !e.ro; return `<div class="cal-tev${x.depth ? " over" : ""}${e.cont ? " cont" : ""}${!e.allDay && e.end && iso(e.end) !== e.day && !(minsOf(e.end) === 0 && iso(addDays(parseISO(e.day), 1)) === iso(e.end)) ? " cross" : ""}${hc ? " ck" : ""}${e.done ? " done" : ""}${ht < 34 ? " short" : ""}${S.busy.has(e.key) ? " busy" : ""}" style="--c:${evC(e)};top:${top}px;height:${ht}px;--ind:${x.depth * 14}%;left:calc(var(--ind) + ${x.col} * (100% - var(--ind)) / ${x.n} + 2px);width:calc((100% - var(--ind)) / ${x.n} - 4px)${x.depth ? `;z-index:${1 + x.depth}` : ""}" data-ev="${esc(e.key)}" data-move="${e.ro || e.cont || s.prop === null ? "" : "1"}" title="${esc([e.title, s.l, e.meta].filter(Boolean).join(" · "))}">${hc ? `<button type="button" class="cal-ck" data-ck="${esc(e.key)}" aria-label="${e.done ? "Reabrir" : "Concluir"} ${esc(e.title)}">${CHECK}</button>` : ""}<span>${esc(e.title)}${pj(e) ? " " + pj(e) : ""}</span><b${e.cont ? ` title="Começou às ${hm(e.origStart)} de ${e.origDay.slice(8, 10)}/${e.origDay.slice(5, 7)}"` : ""}>${e.cont ? `até ${hm(e.end)}` : `${hm(e.start)}${e.end ? "–" + (iso(e.end) !== e.day ? `${hm(e.end)} (+${Math.round((parseISO(iso(e.end)) - parseISO(e.day)) / 864e5)}d)` : hm(e.end)) : ""}`}</b>${e.ro || e.cont || s.prop === null ? "" : `<i class="rz top" data-rz="t"></i><i class="rz" data-rz="b"></i>`}</div>`; }).join("")}${nl}</div>`;
+      return `<div class="cal-col${day === t ? " today" : ""}" data-day="${day}" data-slot="1">${evs.map(x => { const e = x.e, s = SRC[e.src]; const top = (x.s - H0 * 60) / 60 * HPX, ht = Math.max(18, (x.f - x.s) / 60 * HPX - 2); const hc = (s.done || (s.done === "n" && NDB[e.src] && NDB[e.src].done)) && !e.ro; return `<div class="cal-tev${x.depth ? " over" : ""}${e.cont ? " cont" : ""}${!e.allDay && e.end && iso(e.end) !== e.day && !(minsOf(e.end) === 0 && iso(addDays(parseISO(e.day), 1)) === iso(e.end)) ? " cross" : ""}${hc ? " ck" : ""}${e.done ? " done" : ""}${ht < 34 ? " short" : ""}${S.busy.has(e.key) ? " busy" : ""}" style="--c:${evC(e)};top:${top}px;height:${ht}px;--ind:${x.depth * 14}%;left:calc(var(--ind) + ${x.col} * (100% - var(--ind)) / ${x.n} + 2px);width:calc((100% - var(--ind)) / ${x.n} - 4px)${x.depth ? `;z-index:${1 + x.depth}` : ""}" data-ev="${esc(e.key)}" data-move="${e.ro || e.cont || (s.prop === null && !e.trs) ? "" : "1"}" title="${esc([e.title, s.l, e.meta].filter(Boolean).join(" · "))}">${hc ? `<button type="button" class="cal-ck" data-ck="${esc(e.key)}" aria-label="${e.done ? "Reabrir" : "Concluir"} ${esc(e.title)}">${CHECK}</button>` : ""}<span>${esc(e.title)}${pj(e) ? " " + pj(e) : ""}</span><b${e.cont ? ` title="Começou às ${hm(e.origStart)} de ${e.origDay.slice(8, 10)}/${e.origDay.slice(5, 7)}"` : ""}>${e.cont ? `até ${hm(e.end)}` : `${hm(e.start)}${e.end ? "–" + (iso(e.end) !== e.day ? `${hm(e.end)} (+${Math.round((parseISO(iso(e.end)) - parseISO(e.day)) / 864e5)}d)` : hm(e.end)) : ""}`}</b>${e.ro || e.cont || (s.prop === null && !e.trs) ? "" : `<i class="rz top" data-rz="t"></i><i class="rz" data-rz="b"></i>`}</div>`; }).join("")}${nl}</div>`;
     }).join("");
     return `<div class="cal-week" style="--n:${days.length};--hpx:${HPX}px"><div class="cal-stick">${head}${all}</div><div class="cal-scroll"><div class="cal-tg" style="height:${(H1 - H0) * HPX}px">${inPanel ? "" : `<div class="cal-hrs">${hours}</div>`}<div class="cal-cols">${cols}</div></div></div></div>`;
   }
@@ -1008,8 +1008,10 @@
   }
 
   // ---------- ficha do evento ----------
-  const evBy = key => S.ev.find(e => e.key === key) || S.g.ev.find(e => e.key === key) || S.pnl.find(e => e.key === key)
+  const evBy = key => S.ev.find(e => e.key === key) || S.g.ev.find(e => e.key === key) || S.pnl.find(e => e.key === key) || trBy(key)
     || (String(key).includes("@") ? (m => m && pnlInst(m, key.split("@")[1]))(S.pnl.find(e => e.key === key.split("@")[0])) : null);
+  // treino do painel (montado a cada desenho): acha pelo id da sessão
+  function trBy(key) { if (!/^treino:(?!plan:)/.test(key)) return null; const ses = S.sess.find(x => "treino:" + x.id === key); return ses ? treinosFor(ses.data).find(x => x.key === key) || null : null; }
   const titleProp = e => e.gcal ? "summary" : ["ptask", "jtask", "devtask", "pnl"].includes(e.src) ? "Name" : NDB[e.src] && NDB[e.src].title ? NDB[e.src].title : null;
   function doneProps(e, v) {
     const s = SRC[e.src];
@@ -1020,7 +1022,7 @@
   }
   function openEv(key) {
     S.sel = key;
-    const e = evBy(key) || (key.startsWith("treino:") ? null : null);
+    const e = key.startsWith("treino:") ? null : evBy(key);
     if (!e) { if (key.startsWith("treino:")) goTab("saude"); return; }
     const s = SRC[e.src], editable = s.prop !== null && !e.ro, titleEdit = !e.ro && !!titleProp(e);
     const st = e.allDay ? "" : hm(e.start), en = e.allDay || !e.end ? "" : hm(e.end);
@@ -1264,6 +1266,7 @@
     } catch (err) { m.ex = m.ex.filter(d => d !== e.inst); render(); toast(errCopy(err)); return null; }
   }
   async function moveEv(e, day, t1, t2, undo = true) {
+    if (e.trs) return moveTreino(e, day, t1, t2, undo);
     if (e.pnl && e.inst) return pnlDetach(e, { title: e.title, day, t1, t2, done: e.done, end: e.allDay && e.endDay ? shift(day, dayDiff(e.day, e.endDay)) : null }, undo);
     if (undo && !okDue(e, day, t1)) { toast(dueMsg(e)); render(); return; }
     const was = { day: e.day, allDay: e.allDay, start: e.start, end: e.end, raw: e.raw, endDay: e.endDay };
@@ -1277,6 +1280,23 @@
       if (undo) pushUndo(`${short(e.title)} → ${day.slice(8, 10)}/${day.slice(5, 7)}${t1 ? " " + t1 : ""}`, () => moveEv(e, was.day, w1, w2, false));
     }
     catch (err) { Object.assign(e, was); if (!undo) throw err; toast(e.gcal ? gErrCopy(err) : errCopy(err)); }
+    finally { S.busy.delete(e.key); render(); }
+  }
+  // treino registrado no painel: arrastar muda dia e hora, redimensionar muda a duração (saude/treinos/sessoes)
+  async function moveTreino(e, day, t1, t2, undo = true) {
+    const ses = S.sess.find(x => x.id === e.trs); if (!ses || !S.db) return render();
+    const was = { data: ses.data, inicio: ses.inicio ?? null, fim: ses.fim ?? null, duracaoMin: ses.duracaoMin ?? null };
+    let dur = ses.duracaoMin || (e.start && e.end ? Math.round((e.end - e.start) / 60000) : 60);
+    if (t1 && t2 && t2 > t1) dur = toMin(t2) - toMin(t1);
+    const patch = t1 ? { data: day, inicio: `${day}T${t1}`, fim: new Date(new Date(`${day}T${t1}:00`).getTime() + dur * 60000).toISOString(), duracaoMin: dur }
+      : { data: day, inicio: was.inicio && String(was.inicio).length >= 16 ? `${day}T${String(was.inicio).slice(11, 16)}` : day };
+    Object.assign(ses, patch); S.busy.add(e.key); render();
+    try {
+      await S.db.doc(`saude/treinos/sessoes/${ses.id}`).update(patch);
+      notifyTabs();
+      if (undo) pushUndo(`${short(e.title)} → ${day.slice(8, 10)}/${day.slice(5, 7)}${t1 ? " " + t1 : ""}`, () => { Object.assign(ses, was); S.busy.add(e.key); return S.db.doc(`saude/treinos/sessoes/${ses.id}`).update(was).finally(() => { S.busy.delete(e.key); render(); notifyTabs(); }); });
+    }
+    catch (err) { Object.assign(ses, was); if (!undo) throw err; toast(errCopy(err)); }
     finally { S.busy.delete(e.key); render(); }
   }
   async function toggleDone(e, undo = true) {
