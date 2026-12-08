@@ -263,14 +263,25 @@
     return id;
   }
   // ---------- PDF: texto extraído no aparelho (pdf.js, servido pelo próprio painel) ----------
+  // pdf.js: primeiro a cópia servida pelo painel (funciona offline); se falhar, a mesma versão no cdnjs
+  const PDFJS = ["/vendor/pdfjs/", "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/"];
   let pdfjsP = null;
-  const pdfjs = () => pdfjsP || (pdfjsP = new Promise((ok, bad) => {
-    if (window.pdfjsLib) return ok(window.pdfjsLib);
-    const sc = document.createElement("script"); sc.src = "/vendor/pdfjs/pdf.min.js";
-    sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = "/vendor/pdfjs/pdf.worker.min.js"; ok(window.pdfjsLib); };
-    sc.onerror = () => { pdfjsP = null; bad({ message: "Não consegui carregar o leitor de PDF (sem conexão?)." }); };
-    document.head.appendChild(sc);
-  }));
+  const loadScript = src => new Promise((ok, bad) => { const sc = document.createElement("script"); sc.src = src; sc.async = true; sc.onload = () => ok(); sc.onerror = () => { sc.remove(); bad(new Error("falhou: " + src)); }; document.head.appendChild(sc); });
+  async function why(src) { try { const r = await fetch(src, { cache: "no-store" }); return r.ok ? (/html/i.test(r.headers.get("content-type") || "") ? "o servidor devolveu uma página em vez do script" : "") : "HTTP " + r.status; } catch (e) { return navigator.onLine ? "rede recusou" : "sem conexão"; } }
+  const pdfjs = () => pdfjsP || (pdfjsP = (async () => {
+    if (window.pdfjsLib) return window.pdfjsLib;
+    const fails = [];
+    for (const base of PDFJS) {
+      try {
+        await loadScript(base + "pdf.min.js");
+        if (!window.pdfjsLib || !window.pdfjsLib.getDocument) { fails.push(base + ": " + ((await why(base + "pdf.min.js")) || "script sem pdfjsLib")); continue; }
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = base + "pdf.worker.min.js";
+        return window.pdfjsLib;
+      } catch { fails.push((base.startsWith("/") ? "cópia do painel" : "cdnjs") + ": " + ((await why(base + "pdf.min.js")) || "erro ao carregar")); }
+    }
+    pdfjsP = null;
+    throw { message: `Não consegui carregar o leitor de PDF (${fails.join("; ")}).` };
+  })());
   async function pdfText(buf, onPage) {
     const lib = await pdfjs(), pdf = await lib.getDocument({ data: buf }).promise;
     let meta = {}; try { meta = (await pdf.getMetadata()).info || {}; } catch {}
