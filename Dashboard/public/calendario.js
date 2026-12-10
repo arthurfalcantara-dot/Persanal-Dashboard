@@ -177,7 +177,7 @@
       try {
         const a = shift(todayISO(), -45), b = shift(todayISO(), 120), win = e => e.day >= a && e.day <= b;
         const strip = e => { const o = {}; for (const k in e) if (typeof e[k] !== "function") o[k] = e[k]; return o; };
-        localStorage.setItem(SNAP_KEY, JSON.stringify({ at: Date.now(), ev: S.ev.filter(win).map(strip), habits: S.habits.filter(h => h.day >= a), finPast: S.finPast, apps: S.apps, appNames: S.appNames || {}, g: { cals: S.g.cals, ev: S.g.ev.filter(win).map(strip) } }));
+        localStorage.setItem(SNAP_KEY, JSON.stringify({ at: Date.now(), ev: S.ev.filter(win).map(strip), habits: S.habits.filter(h => h.day >= a), finPast: S.finPast, apps: S.apps, appNames: S.appNames || {}, appDue: S.appDue || {}, g: { cals: S.g.cals, ev: S.g.ev.filter(win).map(strip) } }));
       } catch { /* cheio ou bloqueado: abre sem a foto */ }
     }, 400);
   }
@@ -186,7 +186,7 @@
       const j = JSON.parse(localStorage.getItem(SNAP_KEY) || "null");
       if (!j || !j.at || Date.now() - j.at > 14 * 864e5) return false;
       const rev = e => { for (const k of REV) if (e[k]) e[k] = new Date(e[k]); return e; };
-      S.ev = (j.ev || []).map(rev); S.habits = j.habits || []; S.finPast = j.finPast || {}; S.apps = j.apps || []; S.appNames = j.appNames || {};
+      S.ev = (j.ev || []).map(rev); S.habits = j.habits || []; S.finPast = j.finPast || {}; S.apps = j.apps || []; S.appNames = j.appNames || {}; S.appDue = j.appDue || {};
       if (j.g && Array.isArray(j.g.cals) && j.g.cals.length) { S.g.cals = j.g.cals; gRegister(); S.g.ev = (j.g.ev || []).map(rev); }
       S.snapAt = j.at;
       setStatus(`Notion · foto de ${new Date(j.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}, atualizando…`, "");
@@ -225,6 +225,7 @@
           S.finPast = past; return;
         }
         if (k === "apps") S.appNames = Object.fromEntries(r.value.map(x => [pageId(x.url), clean(x.Name)]));
+        if (k === "apps") S.appDue = Object.fromEntries(r.value.map(x => [pageId(x.url), rawD(x, "Date")]).filter(x => x[0] && x[1]));
         if (k === "apps") S.apps = r.value.filter(x => x.Status !== "Done").map(x => ({ id: pageId(x.url), url: x.url, name: clean(x.Name) })).filter(a => a.id);
         for (const row of r.value) { const e = NORM[k](row); if (e) ev.push(e); }
       });
@@ -1227,7 +1228,8 @@
   }
   // ---------- prazo de entrega ("Due Date") ----------
   // Bases com uma data de execução (Date/ETA) e outra de entrega (Due Date): a tarefa não pode ser agendada depois da
-  // entrega. Student Tasks herdam a entrega da Assignment ligada ("Student Assignments/Seminars").
+  // entrega. Student Tasks herdam a entrega da Assignment ligada ("Student Assignments/Seminars"); Job Application
+  // Tasks, o prazo da vaga ligada ("Job Application Tracker").
   function dueFromRaw(s, dt) {
     if (!s) return null;
     if (dt && s.length > 10) { const d = new Date(s); return { day: iso(d), min: minsOf(d), label: `${iso(d).slice(8, 10)}/${iso(d).slice(5, 7)} ${hm(d)}` }; }
@@ -1240,6 +1242,12 @@
       const a = S.ev.find(x => x.src === "assign" && ids.includes(x.id)); if (!a) return null;
       const r = a.raw; const d = r && r.s ? dueFromRaw(r.e || r.s, r.dt) : dueFromRaw(a.endDay || a.day, false);
       return d && Object.assign(d, { from: a.title });
+    }
+    if (e.src === "jtask") { // Job Application Tasks herdam o prazo ("Date") da vaga ligada no Job Application Tracker
+      const ids = rel(e.row["Job Application Tracker"]); const due = S.appDue || {};
+      const id = ids.find(i => due[i]); if (!id) return null;
+      const r = due[id]; const d = dueFromRaw(r.e || r.s, r.dt);
+      return d && Object.assign(d, { from: (S.appNames || {})[id] || "vaga" });
     }
     const P = e.prop || SRC[e.src].prop;
     if (P === "Due Date") return null; // a própria data agendada já é a entrega
